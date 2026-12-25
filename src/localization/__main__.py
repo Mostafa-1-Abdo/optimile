@@ -1,0 +1,182 @@
+"""Artifact-free localization and routing research CLI."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from src.routing.algorithms import DEFAULT_METHODS, METHODS
+from src.routing.benchmark import benchmark_route
+from src.routing.batch import aggregate_benchmarks, aggregate_matrix_differences
+
+from .adapters import (adapt_amazon_matrix, adapt_amazon_route, load_manifest_csv,
+                       load_matrix_csv, read_json_route)
+from .audit import audit_manifests
+from .depots import load_depots
+from .schema import MATRIX_SOURCES, ROUTE_SOURCES, SPLITS, RouteManifest, TravelMatrix
+
+
+def read_json(path) -> dict:
+    with Path(path).open(encoding="utf-8-sig") as handle:
+        return json.load(handle)
+
+
+def write_json(data, path=None):
+    serialized = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    if path is None:
+        print(serialized, end="")
+    else:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Outputs are research artifacts; prevent accidentally replacing input or prior runs.
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(serialized)
+        print(f"Wrote {path}", file=sys.stderr)
+
+
+def make_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    csv_cmd = commands.add_parser("import-csv", help="Normalize a route manifest CSV.")
+    csv_cmd.add_argument("--csv", required=True)
+    csv_cmd.add_argument("--depots", help="Explicit custom depot registry JSON.")
+    csv_cmd.add_argument("--depot-code")
+    csv_cmd.add_argument("--route-id")
+    csv_cmd.add_argument("--source-kind", required=True, choices=sorted(ROUTE_SOURCES))
+    csv_cmd.add_argument("--source-name", required=True)
+    csv_cmd.add_argument("--split", default="unspecified", choices=sorted(SPLITS))
+    csv_cmd.add_argument("--departure-timezone")
+    csv_cmd.add_argument("--out")
+
+    matrix = commands.add_parser("import-matrix", help="Normalize a labeled travel-time matrix CSV in seconds.")
+    matrix.add_argument("--csv", required=True)
+    matrix.add_argument("--source-kind", required=True, choices=sorted(MATRIX_SOURCES))
+    matrix.add_argument("--source-name", required=True)
+    matrix.add_argument("--out")
+
+    amazon = commands.add_parser("import-amazon", help="Extract one Amazon route from keyed JSON files.")
+    amazon.add_argument("--route-id", required=True)
+    amazon.add_argument("--routes", required=True)
+    amazon.add_argument("--packages", required=True)
+    amazon.add_argument("--actual-sequences")
+    amazon.add_argument("--travel-times")
+    amazon.add_argument("--matrix-out")
+    amazon.add_argument("--split", default="unspecified", choices=sorted(SPLITS))
+    amazon.add_argument("--out")
+
+    predict = commands.add_parser("predict-v1-matrix", help="Predict a matrix with the original Amazon-US Tier 1 model.")
+    predict.add_argument("--manifest", required=True)
+    predict.add_argument("--artifacts-dir", required=True, help="Explicit trusted Tier 1 artifact directory.")
+    predict.add_argument("--out")
+
+    audit = commands.add_parser("audit", help="Audit normalized route JSON/JSONL for coverage and split overlap.")
+    audit.add_argument("paths", nargs="+")
+    audit.add_argument("--out")
+    audit.add_argument("--fail-on-duplicates", action="store_true")
+
+    stage = commands.add_parser("stage-training", help="Export separate, provenance-aware training-stage tables.")
+    stage.add_argument("--cases", required=True, help="JSON index of normalized route manifests and optional matrix or sparse legs.")
+    stage.add_argument("--output-dir", required=True)
+    stage.add_argument("--max-pairs-per-origin", type=int)
+    stage.add_argument("--seed", type=int, default=42)
+    stage.set_defaults(out=None)
+
+    bench = commands.add_parser("benchmark", help="Optimize and evaluate supplied directed matrices.")
+    bench.add_argument("--manifest", required=True)
+    bench.add_argument("--matrix", required=True)
+    bench.add_argument("--reference-matrix")
+    batch = commands.add_parser("benchmark-batch", help="Evaluate a JSON index of routes and aggregate by cohort.")
+    batch.add_argument("--cases", required=True, help="JSON array with manifest, matrix and optional reference_matrix paths.")
+    for command in (bench, batch):
+        command.add_argument("--methods", nargs="+", choices=METHODS, default=DEFAULT_METHODS)
+        command.add_argument("--ppo-artifacts-dir", help="Explicit trusted V1 Tier 3 model directory.")
+        command.add_argument("--seed", type=int, default=42)
+        command.add_argument("--ortools-seconds", type=int, default=2)
+        command.add_argument("--out")
+    return parser
+
+
+def _iter_manifests(paths):
+    for path in paths:
+        if Path(path).suffix.lower() == ".jsonl":
+            with Path(path).open(encoding="utf-8-sig") as handle:
+                for line_no, line in enumerate(handle, 1):
+                    if line.strip():
+                        try:
+                            yield RouteManifest.from_dict(json.loads(line))
+                        except (ValueError, TypeError) as exc:
+                            raise ValueError(f"{path}:{line_no}: {exc}") from exc
+        else:
+            yield RouteManifest.from_dict(read_json(path))
+
+
+def _run_case(manifest_path, matrix_path, reference_path, args):
+    manifest = RouteManifest.from_dict(read_json(manifest_path))
+    matrix = TravelMatrix.from_dict(read_json(matrix_path))
+    reference = TravelMatrix.from_dict(read_json(reference_path)) if reference_path else None
+    return benchmark_route(manifest, matrix, reference_matrix=reference, methods=args.methods,
+                           artifacts_dir=args.ppo_artifacts_dir, seed=args.seed, ortools_seconds=args.ortools_seconds)
+
+
+def main(argv=None) -> int:
+    args = make_parser().parse_args(argv)
+    try:
+        if args.command == "import-csv":
+            data = load_manifest_csv(args.csv, source_kind=args.source_kind, source_name=args.source_name,
+                                     depots=load_depots(args.depots), depot_code=args.depot_code,
+                                     route_id=args.route_id, split=args.split,
+                                     departure_timezone=args.departure_timezone).to_dict()
+        elif args.command == "import-matrix":
+            data = load_matrix_csv(args.csv, source_kind=args.source_kind, source_name=args.source_name).to_dict()
+        elif args.command == "import-amazon":
+            if bool(args.travel_times) != bool(args.matrix_out):
+                raise ValueError("--travel-times and --matrix-out must be provided together.")
+            if args.out and args.matrix_out and Path(args.out).resolve() == Path(args.matrix_out).resolve():
+                raise ValueError("Manifest and matrix outputs must be separate.")
+            route = read_json_route(args.routes, args.route_id)
+            packages = read_json_route(args.packages, args.route_id)
+            sequence = read_json_route(args.actual_sequences, args.route_id) if args.actual_sequences else None
+            manifest = adapt_amazon_route(args.route_id, route, packages, split=args.split, actual_sequence=sequence)
+            data = manifest.to_dict()
+            if args.travel_times:
+                matrix = adapt_amazon_matrix(manifest, read_json_route(args.travel_times, args.route_id))
+                # Check both paths before writing either output.
+                for path in (args.out, args.matrix_out):
+                    if path and Path(path).exists():
+                        raise FileExistsError(f"Output already exists: {path}")
+                write_json(matrix.to_dict(), args.matrix_out)
+        elif args.command == "predict-v1-matrix":
+            from .v1_bridge import predict_v1_matrix
+            data = predict_v1_matrix(RouteManifest.from_dict(read_json(args.manifest)), args.artifacts_dir).to_dict()
+        elif args.command == "audit":
+            data = audit_manifests(_iter_manifests(args.paths))
+        elif args.command == "stage-training":
+            from .staging import export_staging
+            data = export_staging(args.cases, args.output_dir, max_pairs_per_origin=args.max_pairs_per_origin, seed=args.seed)
+        elif args.command == "benchmark":
+            data = _run_case(args.manifest, args.matrix, args.reference_matrix, args)
+        else:
+            cases = read_json(args.cases)
+            if not isinstance(cases, list) or not cases:
+                raise ValueError("Case index must be a nonempty JSON array.")
+            root = Path(args.cases).resolve().parent
+            reports = []
+            for case in cases:
+                if not isinstance(case, dict) or not {"manifest", "matrix"} <= set(case) or set(case) - {"manifest", "matrix", "reference_matrix"}:
+                    raise ValueError("Case requires manifest, matrix, and optional reference_matrix paths.")
+                reports.append(_run_case(root / case["manifest"], root / case["matrix"],
+                                         root / case["reference_matrix"] if case.get("reference_matrix") else None, args))
+            data = {"route_count": len(reports), "cohorts": aggregate_benchmarks(reports),
+                    "matrix_cohorts": aggregate_matrix_differences(reports), "routes": reports}
+        write_json(data, args.out)
+        if args.command == "audit" and args.fail_on_duplicates and data["duplicate_identities"]:
+            return 1
+        return 0
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, ImportError) as exc:
+        print(f"OptiMile localization: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
