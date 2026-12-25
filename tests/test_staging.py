@@ -9,7 +9,6 @@ import numpy as np
 
 from src.localization.schema import Depot, RouteManifest, Stop, TravelMatrix
 from src.localization.staging import export_staging
-from src.localization.v1_bridge import predict_v1_matrix
 from src.routing.matrix_metrics import matrix_difference
 
 
@@ -103,9 +102,6 @@ class StagingTests(unittest.TestCase):
         self.assertEqual(result["mean_signed_error_seconds"], 4)
         self.assertEqual(result["r2_against_reference"], -15)
 
-    def test_v1_matrix_bridge_rejects_new_geography_before_importing_models(self):
-        with self.assertRaisesRegex(ValueError, "original Amazon-US"):
-            predict_v1_matrix(self.route, "not-a-trusted-model")
 
 
 if __name__ == "__main__":

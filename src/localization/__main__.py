@@ -93,10 +93,6 @@ def make_parser():
     amazon.add_argument("--split", default="unspecified", choices=sorted(SPLITS))
     amazon.add_argument("--out")
 
-    predict = commands.add_parser("predict-v1-matrix", help="Predict a matrix with the original Amazon-US Tier 1 model.")
-    predict.add_argument("--manifest", required=True)
-    predict.add_argument("--artifacts-dir", required=True, help="Explicit trusted Tier 1 artifact directory.")
-    predict.add_argument("--out")
 
     audit = commands.add_parser("audit", help="Audit normalized route JSON/JSONL for coverage and split overlap.")
     audit.add_argument("paths", nargs="+")
@@ -166,7 +162,7 @@ def make_parser():
     batch.add_argument("--cases", required=True, help="JSON array with manifest, matrix and optional reference_matrix paths.")
     for command in (bench, batch):
         command.add_argument("--methods", nargs="+", choices=METHODS, default=DEFAULT_METHODS)
-        command.add_argument("--ppo-artifacts-dir", help="Explicit trusted V1 Tier 3 model directory.")
+        command.add_argument("--ppo-artifacts-dir", help="Explicit trusted V2 Tier 3 model directory.")
         command.add_argument("--seed", type=int, default=42)
         command.add_argument("--ortools-seconds", type=int, default=2)
         command.add_argument("--out")
@@ -239,9 +235,6 @@ def main(argv=None) -> int:
                     if path and Path(path).exists():
                         raise FileExistsError(f"Output already exists: {path}")
                 write_json(matrix.to_dict(), args.matrix_out)
-        elif args.command == "predict-v1-matrix":
-            from .v1_bridge import predict_v1_matrix
-            data = predict_v1_matrix(RouteManifest.from_dict(read_json(args.manifest)), args.artifacts_dir).to_dict()
         elif args.command == "audit":
             data = audit_manifests(_iter_manifests(args.paths))
         elif args.command == "audit-cases":

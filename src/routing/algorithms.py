@@ -72,7 +72,7 @@ def ortools_open_route(matrix: np.ndarray, *, time_limit_seconds: int = 2) -> li
     try:
         from ortools.constraint_solver import pywrapcp, routing_enums_pb2
     except ImportError as exc:
-        raise RuntimeError("OR-Tools is optional; install requirements-benchmark.txt.") from exc
+        raise RuntimeError("OR-Tools is optional; install requirements.txt.") from exc
     n = len(matrix)
     if float(matrix.max()) * n * 1000 >= 2**62:
         raise ValueError("Matrix costs are too large for OR-Tools integer scaling.")
@@ -119,7 +119,7 @@ def solve_method(method, manifest, matrix, *, artifacts_dir: str | Path | None =
         if artifacts_dir is None:
             raise ValueError("PPO requires an explicit trusted Tier 3 artifacts directory.")
         # Lazy import: classical algorithms do not load Torch or supervised artifacts.
-        from src.inference.tier3_inference import predict_route_order
+        from src.routing.ppo import predict_route_order
         result = predict_route_order(manifest.policy_input(matrix), artifacts_dir=artifacts_dir, seed=seed)
         sequence = result["sequence"]
         metadata = {key: result[key] for key in ("strategy", "candidates_evaluated", "candidates_polished", "device") if key in result}

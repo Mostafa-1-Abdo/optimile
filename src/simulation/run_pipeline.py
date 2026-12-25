@@ -47,7 +47,7 @@ def finalize_workspace(workspace,dataset,ppo_dir=None):
     meta=json.loads((Path(dataset)/'metadata.json').read_text())
     tiers={t:json.loads((art/t/'benchmark.json').read_text()) for t in ('tier1','tier2','tier3')}
     dependencies={}
-    for p in ('numpy','pandas','scipy','scikit-learn','joblib','lightgbm','xgboost','catboost','torch','ortools','mlflow','pyarrow','streamlit'):
+    for p in ('numpy','pandas','scipy','scikit-learn','joblib','lightgbm','xgboost','catboost','torch','ortools','mlflow','pyarrow'):
         try:dependencies[p]=version(p)
         except Exception:dependencies[p]=None
     summary={'schema_version':1,'source_kind':'simulation','dataset':meta,'tier1':tiers['tier1'],'tier2':tiers['tier2'],'tier3':tiers['tier3'],

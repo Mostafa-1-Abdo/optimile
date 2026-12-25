@@ -11,15 +11,14 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .feature_engineering import build_node_features, build_zone_hierarchy
+from .ppo_features import build_node_features, build_zone_hierarchy
 from src.routing.local_search import improve_2opt_oropt_open_asym, tour_cost_raw
 
 RL_DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 def _default_tier3_dir() -> Path:
-    from src.pipeline.paths import build_paths
-    return build_paths(create_missing_dirs=False).artifacts_tier3_dir
+    raise ValueError("PPO requires an explicit trusted V2 Tier 3 artifact directory.")
 
 
 @lru_cache(maxsize=4)

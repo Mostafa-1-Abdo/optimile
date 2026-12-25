@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from torch.nn import functional as F
-from src.inference.tier3_inference import PointerActorCritic,make_batch,rollout,evaluate_policy_top_m
+from src.routing.ppo import PointerActorCritic,make_batch,rollout,evaluate_policy_top_m
 from src.routing.algorithms import nearest_neighbor
 from src.routing.local_search import improve_2opt_oropt_open_asym
 from .features import read_cases

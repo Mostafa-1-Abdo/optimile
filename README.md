@@ -1,5 +1,8 @@
 <div align="center">
-  <img src="assets/logo.gif" width="320" alt="OptiMile">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
+    <img src="assets/logo-light.png" width="240" alt="OptiMile">
+  </picture>
 
   # OptiMile V2
 
@@ -33,6 +36,7 @@ The launcher creates an isolated V2 environment, installs only the dependencies 
 - **Inspect routes:** labelled Cairo street map with pan, zoom, fit-to-route, numbered stop popups, per-vehicle filtering and an optional simulated-driver comparison for demo routes.
 - **Use it offline:** bundled named OpenStreetMap cartography works without external map requests. An optional online Street layer requests visible OSM tiles where network access is available. Custom inputs default to offline.
 - **Review dispatch:** estimated driving time, completion, per-stop arrival clock times, service/waiting time, late-window diagnostics, optional time-cost assumptions, CSV and JSON export, and optional saved plans stored only in your current browser.
+- **Manage dispatch:** complete deliveries, add or cancel orders, and replan remaining stops from checkpoints; optional sampled live traffic refreshes automatically.
 - **Appearance:** light and dark modes. Research metrics are deliberately absent from the normal dispatch interface; the separate local `/research` page is intended for experimentation.
 
 ## Project organization
@@ -47,13 +51,21 @@ The launcher creates an isolated V2 environment, installs only the dependencies 
 | `tests/` | Regression and V2 contract checks |
 | `data_v2/`, `workspace_v2/` | Externally distributed raw/processed data, models, evaluation and MLflow artifacts (ignored by Git) |
 
-The original V1 training notebooks and compatible inference modules are retained as engineering references; V2 never overwrites their artifacts. The earlier experimental V2 Streamlit interface has been retired in favor of the product UI.
+The V2 branch contains only V2 application, training and research code. V1 notebooks, serving, training pipeline and deployment remain on the [main branch](https://github.com/Mostafa-1-Abdo/optimile/tree/main). Shared PPO layers remain under `src/routing/`. Legacy local `data/` and `workspace/` are ignored and never modified.
+
+### Dependencies
+
+- `requirements.txt`: all daily dispatch and API dependencies; no Torch, Streamlit, or training libraries.
+- `requirements-training.txt`: optional dataset generation, training and MLflow.
+- `requirements-rl.txt`: optional full experiment / PPO environment.
+
+For an existing environment use `python -m pip install -r requirements.txt`. See [examples](examples/README.md) for a ready-to-import Cairo CSV.
 
 ## Evidence and next step
 
 The initial synthetic dataset contains 160 chronological routes, 2,982 delivery stops and 4,630 fictional parcels. Road connectivity and locations come from the Geofabrik Egypt OpenStreetMap extract (2026-12-01, ODbL). Public transit speeds serve as context only, not actual courier labels. Models and routing strategies were compared by validation partition, with separate held-out and additional synthetic stress checks. Detailed results are in the V2 reports, not the end-user UI.
 
-Next: obtain approved anonymized Egyptian company delivery records, adapt schemas, retrain where necessary and evaluate on an independent real holdout. No live traffic, complete turn restrictions, production authentication or real-world savings are claimed.
+Next: obtain approved anonymized Egyptian company delivery records, adapt schemas, retrain where necessary and evaluate on an independent real holdout. Optional sampled TomTom live traffic and checkpoint-based dynamic rerouting are implemented; complete traffic coverage, GPS tracking, complete turn restrictions, production authentication and real-world savings are not claimed.
 
 ## Documentation
 

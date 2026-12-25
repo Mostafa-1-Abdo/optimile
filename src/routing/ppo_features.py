@@ -21,7 +21,7 @@ def clean_zone_str(value: Any) -> str:
 
 
 def encode_zone_hierarchy(zone_list: Sequence[Any]) -> np.ndarray:
-    """Local per-route (N, 3) int32 encoding matching PPO.ipynb Cell 4.
+    """Local per-route (N, 3) int32 encoding used by the pointer policy.
 
     col 0 = subzone ('H-17.1A'), col 1 = area ('H-17'), col 2 = macro ('H').
     Index 0 (depot) and unknown zones are always -1 to avoid spurious matches.

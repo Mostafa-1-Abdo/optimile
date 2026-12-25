@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   tests:
-    name: Dependencies and regression tests
+    name: V2 dependencies and regression tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -21,46 +21,38 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-serving.txt
-      - name: Install dashboard and API dependencies
+          cache-dependency-path: requirements.txt
+      - name: Install and test V2 runtime
         run: |
           python -m pip install -r requirements.txt
           python -m pip check
-      - name: Compile and test without model artifacts
-        run: |
           python -m compileall -q src scripts tests
-          python -c "import torch; from src.serving.app import app; import streamlit, pydeck"
+          python -c "from src.serving.v2_api import app"
           python -m unittest discover -s tests -v
-
+          python -m src.localization compare-fleet --manifest examples/localization/fleet_fixture/manifest.json --matrix examples/localization/fleet_fixture/matrix.json --vehicles examples/localization/fleet_fixture/vehicles.json --time-limit-seconds 1
+          python -m src.localization benchmark-batch --cases examples/localization/fixture_cases.json --methods exact ortools
   docker:
-    name: Docker build and health smoke test
+    name: V2 Docker build and health smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Build CPU API image
+      - name: Build V2 API image
         run: docker build -t optimile:ci .
-      - name: Start and check API without model artifacts
+      - name: Start and check V2 without model artifacts
         run: |
           docker run -d --name optimile-ci -p 127.0.0.1:8000:8000 optimile:ci
-          # Container creation can finish before PyTorch imports and Uvicorn startup.
-          # Retry transient connection resets/refusals, but fail if the process exits.
           deadline=$((SECONDS + 120))
           while (( SECONDS < deadline )); do
-            if [[ "$(docker inspect --format '{{.State.Running}}' optimile-ci)" != "true" ]]; then
-              echo "API container exited before becoming ready."
-              exit 1
-            fi
-            if curl --fail --silent --show-error --connect-timeout 2 --max-time 5 \
-              http://127.0.0.1:8000/health --output /tmp/optimile-health.json; then
-              python -c "import json; d=json.load(open('/tmp/optimile-health.json')); assert d['ready'] is False and len(d['missing']) == 8, d"
+            if [[ "$(docker inspect --format '{{.State.Running}}' optimile-ci)" != "true" ]]; then exit 1; fi
+            if curl --fail --silent --show-error --connect-timeout 2 --max-time 5 http://127.0.0.1:8000/health --output /tmp/optimile-health.json; then
+              python -c "import json; d=json.load(open('/tmp/optimile-health.json')); assert not d['ready'] and len(d['missing']) == 3, d"
+              curl --fail --silent http://127.0.0.1:8000/ --output /tmp/optimile-index.html
+              curl --fail --silent http://127.0.0.1:8000/brand/logo-dark.png --output /tmp/optimile-logo.png
               exit 0
             fi
             sleep 2
           done
-          echo "API did not respond within 120 seconds."
           exit 1
       - name: Container logs on failure
         if: failure()
@@ -68,11 +60,10 @@ jobs:
       - name: Stop container
         if: always()
         run: docker rm -f optimile-ci || true
-
-  research:
-    name: V2 matrix research and optional OR-Tools
+  ppo:
+    name: V2 optional PPO checkpoint compatibility
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -80,29 +71,11 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: |
-            requirements-benchmark.txt
-            requirements-v2-serving.txt
-      - name: Install lightweight V2 serving and research stack
+            requirements.txt
+            requirements-rl.txt
+      - name: Install runtime and optional CPU torch
         run: |
-          python -m pip install -r requirements-v2-serving.txt
+          python -m pip install -r requirements.txt
+          python -m pip install torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
           python -m pip check
-          python -c "import ortools, fastapi, httpx; print(ortools.__version__)"
-      - name: Exercise localization and research API without trained artifacts
-        run: |
-          python -m unittest discover -s tests -p "test_localization.py" -v
-          python -m unittest discover -s tests -p "test_routing_foundation.py" -v
-          python -m unittest discover -s tests -p "test_research_api.py" -v
-          python -m unittest discover -s tests -p "test_staging.py" -v
-          python -m unittest discover -s tests -p "test_road_network.py" -v
-          python -m unittest discover -s tests -p "test_schedule.py" -v
-          python -m unittest discover -s tests -p "test_bulk.py" -v
-          python -m unittest discover -s tests -p "test_road_batch.py" -v
-          python -m unittest discover -s tests -p "test_time_windows.py" -v
-          python -m unittest discover -s tests -p "test_impact.py" -v
-          python -m unittest discover -s tests -p "test_readiness.py" -v
-          python -m unittest discover -s tests -p "test_fleet.py" -v
-          python -m unittest discover -s tests -p "test_fleet_benchmark.py" -v
-          python -m unittest discover -s tests -p "test_simulation_pipeline.py" -v
-          python -m unittest discover -s tests -p "test_dynamic_dispatch.py" -v
-          python -m src.localization compare-fleet --manifest examples/localization/fleet_fixture/manifest.json --matrix examples/localization/fleet_fixture/matrix.json --vehicles examples/localization/fleet_fixture/vehicles.json --time-limit-seconds 1
-          python -m src.localization benchmark-batch --cases examples/localization/fixture_cases.json --methods exact ortools
+          python -m unittest discover -s tests -p "test_ppo_policy.py" -v

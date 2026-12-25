@@ -57,12 +57,8 @@ def ensure_environment(full=False):
             + version
             + ". Rename that environment and use Python 3.12; nothing was removed."
         )
-    filename = (
-        "requirements-simulation-rl.txt" if full else "requirements-v2-serving.txt"
-    )
-    reqs = ["requirements-benchmark.txt", filename] + (
-        ["requirements-simulation.txt"] if full else []
-    )
+    filename = "requirements-rl.txt" if full else "requirements.txt"
+    reqs = ["requirements.txt"] + (["requirements-training.txt", filename] if full else [])
     stamp = ENV / (".ready-" + ("full" if full else "serving"))
     digest = fingerprint(reqs)
     if not stamp.is_file() or stamp.read_text().strip() != digest:

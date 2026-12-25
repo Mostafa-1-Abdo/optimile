@@ -111,7 +111,7 @@ def solve_fleet(manifest: RouteManifest, matrix: TravelMatrix, vehicles, *,
     try:
         from ortools.constraint_solver import pywrapcp,routing_enums_pb2
     except ImportError as exc:
-        raise RuntimeError('Install requirements-benchmark.txt for OR-Tools.') from exc
+        raise RuntimeError('Install requirements.txt for OR-Tools.') from exc
     manager=pywrapcp.RoutingIndexManager(n+1,m,[0]*m,[n]*m)
     routing=pywrapcp.RoutingModel(manager)
     # Never assign an unreachable road leg. Dummy open-route ends remain allowed.

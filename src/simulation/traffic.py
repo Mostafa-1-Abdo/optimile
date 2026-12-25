@@ -72,7 +72,7 @@ def fetch_tomtom(graph, *, client=None):
     try:
         import httpx
     except ImportError as exc:
-        raise ValueError("Install requirements-v2-serving.txt to enable live traffic.") from exc
+        raise ValueError("Install requirements.txt to enable live traffic.") from exc
     # The provider requires a query-string key; avoid HTTPX's INFO URL logging.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     owns = client is None

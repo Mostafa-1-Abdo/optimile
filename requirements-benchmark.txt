@@ -1,7 +1,0 @@
-# Lightweight V2 research environment (no Torch or supervised model libraries).
-numpy==2.5.2
-fastapi==0.168.1
-pydantic==2.14.4
-uvicorn==0.54.0
-ortools>=9.14,<10
-httpx>=0.28,<1

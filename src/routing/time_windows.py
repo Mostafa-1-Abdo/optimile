@@ -50,7 +50,7 @@ def solve_time_windows(manifest: RouteManifest, matrix: TravelMatrix, *,
     try:
         from ortools.constraint_solver import pywrapcp,routing_enums_pb2
     except ImportError as exc:
-        raise RuntimeError('Install requirements-benchmark.txt for OR-Tools.') from exc
+        raise RuntimeError('Install requirements.txt for OR-Tools.') from exc
     manager=pywrapcp.RoutingIndexManager(n+1,1,[0],[n])
     routing=pywrapcp.RoutingModel(manager)
     def drive(a,b):

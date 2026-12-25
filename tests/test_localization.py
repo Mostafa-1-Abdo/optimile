@@ -98,16 +98,16 @@ class ContractTests(unittest.TestCase):
 
 
 class AdapterTests(unittest.TestCase):
-    def test_actual_v1_csv_normalizes_without_fabricating_labels(self):
-        manifest = load_manifest_csv(ROOT / "examples/sample_eval_route.csv",
-                                     source_kind="amazon", source_name="ALMRRC sample", split="evaluation")
-        self.assertEqual(len(manifest.stops), 162)
-        self.assertEqual(manifest.depot.code, "DLA7")
-        self.assertEqual(manifest.departure_time, "15:45")
-        self.assertIsNone(manifest.departure_timezone)
-        self.assertIsNone(manifest.driver_order)
-        self.assertTrue(all(stop.planned_service_seconds is None for stop in manifest.stops))
-        self.assertTrue(all(stop.has_time_window is True and stop.tw_start_h is None for stop in manifest.stops))
+    def test_amazon_style_csv_normalizes_without_fabricating_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.csv"
+            path.write_text("stop_id,lat,lng,station_code,departure_time,has_time_window\nA,33.96,-117.65,DLA7,15:45,1\n")
+            manifest = load_manifest_csv(path, source_kind="amazon", source_name="fixture", split="evaluation")
+            self.assertEqual(manifest.depot.code, "DLA7")
+            self.assertEqual(manifest.departure_time, "15:45")
+            self.assertIsNone(manifest.driver_order)
+            self.assertIsNone(manifest.stops[0].planned_service_seconds)
+            self.assertIsNone(manifest.stops[0].tw_start_h)
 
     def test_csv_accepts_custom_depot_and_missing_optional_features(self):
         with tempfile.TemporaryDirectory() as tmp:
