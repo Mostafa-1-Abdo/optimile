@@ -253,6 +253,7 @@ function setKPIs(values) {
 }
 function renderPlan(data, animate = false) {
   last = data;
+  q("reset-routes").hidden = false;
   SavedDispatches.setCurrent(data.status === "feasible" ? data : null);
   drafting = false;
   showBaseline = false;
@@ -438,6 +439,9 @@ function controls() {
 function discardPlan() {
   requestGeneration++;
   last = null;
+  q("reset-routes").hidden = true;
+  q("baseline").setAttribute("aria-pressed", "false");
+  showBaseline = false;
   q("kpis").hidden = true;
   q("manifest-panel").hidden = true;
   q("manifest-link").hidden = true;
@@ -684,6 +688,7 @@ async function refreshPreview() {
   const ticket = requestGeneration;
   previewData = null;
   DispatchMap.endDraft();
+  DispatchMap.configureCoverage(catalog?.routing_bounds, mode === "custom");
   DispatchMap.clear();
   q("map-stage").textContent = "Loading points";
   q("run").disabled = true;
@@ -723,18 +728,72 @@ async function refreshPreview() {
     }
   }
 }
-function invalidateForFleet() {
-  if (!last) return;
-  if (q("input-mode").value === "manual") beginDraft();
-  else {
-    discardPlan();
-    if (previewData) {
-      DispatchMap.render(previewData);
-      q("map-stage").textContent =
-        previewData.stops.filter((p) => !p.depot).length + " stops selected";
-      notice("Fleet updated. Optimize to calculate new routes.");
-    } else refreshPreview();
+// Reset only the computed dispatch. Keep the current input, vehicle count,
+// constraints and any explicitly saved plans. Cancel drawing immediately.
+function resetRoutes(message = "Routes reset. Optimize again when ready.") {
+  if (!last || isSolving) return;
+  if (q("input-mode").value === "manual") {
+    beginDraft();
+    notice(message);
+    return;
   }
+  const mode = q("input-mode").value;
+  if (!previewData && mode === "custom" && !customCSV) {
+    // A restored saved result is intentionally not a new import.
+    // Keep its locations visible but require the original CSV before solving.
+    const { route_id, input_kind, departure_date, departure_time, stops, map } =
+      last;
+    previewData = {
+      route_id,
+      input_kind,
+      departure_date,
+      departure_time,
+      status: "preview",
+      stops: stops.map(
+        ({
+          id,
+          lat,
+          lng,
+          depot,
+          packages,
+          volume_cm3,
+          has_time_window,
+          tw_start_h,
+          tw_end_h,
+        }) => ({
+          id,
+          lat,
+          lng,
+          depot,
+          packages,
+          volume_cm3,
+          has_time_window,
+          tw_start_h,
+          tw_end_h,
+        }),
+      ),
+      routes: [],
+      map: { roads: map?.roads || [], paths: [] },
+    };
+  }
+  discardPlan();
+  if (previewData) {
+    DispatchMap.render(previewData);
+    q("map-stage").textContent =
+      previewData.stops.filter((p) => !p.depot).length + " stops selected";
+    const needsCSV = mode === "custom" && !customCSV;
+    q("run").disabled = !catalog?.health.ready || needsCSV;
+    notice(
+      needsCSV
+        ? "Routes reset. Upload the original CSV to optimize again."
+        : message,
+    );
+  } else refreshPreview();
+}
+q("reset-routes").onclick = () => resetRoutes();
+
+function invalidateForFleet() {
+  resetRoutes("Fleet updated. Optimize to calculate new routes.");
 }
 q("input-mode").onchange = () => {
   controls();
@@ -863,6 +922,7 @@ q("plan-form").onsubmit = async (e) => {
   e.preventDefault();
   const ticket = ++requestGeneration;
   isSolving = true;
+  q("reset-routes").disabled = true;
   q("run").disabled = true;
   const disabledFields = [
     ...q("plan-form").querySelectorAll("input, select, button"),
@@ -938,6 +998,7 @@ q("plan-form").onsubmit = async (e) => {
     }
   } finally {
     isSolving = false;
+    q("reset-routes").disabled = false;
     disabledFields.forEach((field) => (field.disabled = false));
     enabledDraftFields.forEach((field) => (field.disabled = false));
     controls();
@@ -1073,6 +1134,11 @@ SavedDispatches.init((data) => {
     q("departure-date").value = data.departure_date || "";
     q("departure-time").value = data.departure_time || "";
   }
+  if (data.input_kind !== "simulation") DispatchMap.useOffline();
+  DispatchMap.configureCoverage(
+    catalog?.routing_bounds,
+    data.input_kind !== "simulation",
+  );
   renderPlan(data);
   notice(
     "Saved dispatch restored · select a new input to calculate another plan",

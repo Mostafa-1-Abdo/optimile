@@ -235,7 +235,7 @@
                 <div
                   id="map"
                   role="region"
-                  aria-label="Interactive dispatch map of Cairo"
+                  aria-label="Interactive dispatch map"
                 ></div>
                 <div class="map-tools">
                   <div
@@ -287,7 +287,18 @@
                 <div id="legend" class="legend">
                   <span>◆ Depot</span><span>● Stop</span>
                 </div>
+                <span id="coverage-key" hidden
+                  ><i aria-hidden="true"></i> Central Cairo routing area</span
+                >
                 <div class="map-footer-actions">
+                  <button
+                    id="reset-routes"
+                    type="button"
+                    hidden
+                    title="Remove routes and retain delivery points"
+                  >
+                    Reset routes
+                  </button>
                   <button
                     id="replay-routes"
                     type="button"
@@ -519,8 +530,11 @@
         <p class="fine">
           This local pilot uses simulated delivery data and static road
           estimates. Street tiles require internet and show road names, not live
-          congestion. The offline map does not send viewport requests. Custom
-          CSVs remain local.
+          congestion. Browse anywhere with Street; the outlined central Cairo
+          area is the supported routing region. The Offline layer shows only
+          bundled Cairo streets and sends no viewport requests. CSV records
+          remain local; Street requests map tiles for the visible viewport.
+          Reset routes keeps your selected stops and fleet settings.
         </p>
       </section>
     </main>

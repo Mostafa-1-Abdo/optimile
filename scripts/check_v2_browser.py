@@ -252,6 +252,19 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
                 page.locator("#download-csv").click()
             assert "estimated_arrival" in Path(event.value.path()).read_text()
             shot("02_unequal_fleet.png")
+            # Reset a filtered demo: only computed results disappear.
+            selected_route = page.locator("#route").input_value()
+            page.locator("#reset-routes").click()
+            assert page.locator("#route").input_value() == selected_route
+            assert page.locator("#vehicles").input_value() == "3"
+            assert page.locator(".unassigned-pin").count() == 25
+            assert not page.locator("#kpis").is_visible()
+            assert not page.locator("#replay-routes").is_visible()
+            assert not page.locator("#reset-routes").is_visible()
+            assert page.locator("#map-wrap").get_attribute("data-route-state") == "preview"
+            page.locator("#run").click()
+            solved()
+            page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'complete'")
             page.locator("#vehicle-filter").select_option("")
             page.locator("#fleet-options summary").click()
             page.set_viewport_size({"width": 1366, "height": 768})
@@ -289,8 +302,22 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.wait_for_function("document.getElementById('fullscreen').getAttribute('aria-pressed') === 'false'")
             page.locator("#theme").click()
             page.set_viewport_size({"width": 1440, "height": 1250})
-            # Manual local creation; no new third-party tile requests.
+            # Manual creation: coverage stays visible on the freely pannable
+            # world street map, and switching Offline preserves private edits.
             page.locator('[data-source="manual"]').click()
+            page.wait_for_selector(".routing-coverage")
+            assert page.locator("#coverage-key").is_visible()
+            page.locator("#street-map").click()
+            page.wait_for_function("document.getElementById('map-status').textContent.includes('Street basemap')")
+            for _ in range(10):
+                page.locator(".leaflet-control-zoom-out").click()
+                page.wait_for_timeout(350)
+            page.wait_for_timeout(600)
+            distant = page.evaluate("DispatchMap.projectPoint(31.2, 29.9)")
+            box = page.locator("#map").bounding_box()
+            assert 0 < distant["x"] < box["width"] and 0 < distant["y"] < box["height"]
+            page.locator("#fit").click()
+            page.locator("#offline-map").click()
             page.wait_for_timeout(500)
             before = len(tiles)
             # Click known road-node coordinates using the mapping adapter's
@@ -345,6 +372,15 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             )
             assert page.locator("#stops-table tr").count() == 3
             shot("04_manual_dispatch.png")
+            page.locator("#reset-routes").click()
+            assert page.locator("#draft-table tr").count() == 3
+            assert page.locator('#draft-table input[aria-label="M001 packages"]').input_value() == "2"
+            assert page.locator(".unassigned-pin").count() == 3
+            assert not page.locator("#kpis").is_visible()
+            assert page.locator("#coverage-key").is_visible()
+            page.locator("#run").click()
+            solved()
+            page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'complete'")
             page.locator("#save-current").click()
             page.locator("#save-name").fill("QA private dispatch")
             page.locator('#save-form button[type="submit"]').click()
@@ -364,6 +400,10 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             )
             assert page.locator("#stops-table tr").count() == 3
             shot("04b_saved_dispatch.png")
+            page.locator("#reset-routes").click()
+            assert page.locator(".unassigned-pin").count() == 3
+            assert page.locator("#run").is_disabled()
+            assert "Upload the original CSV" in page.locator("#notice").inner_text()
             page.locator("#saved-link").click()
             page.on("dialog", lambda dialog: dialog.accept())
             page.locator("#saved-results button", has_text="Delete").click()
@@ -371,6 +411,8 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.locator('nav button[data-page="planner"]').click()
             # CSV sample input is also local and contains no reference truth.
             page.locator('[data-source="custom"]').click()
+            page.wait_for_selector(".routing-coverage")
+            assert page.locator("#coverage-key").is_visible()
             page.locator("#sample").click()
             page.wait_for_function(
                 "document.getElementById('csv-info').textContent.includes('Synthetic sample loaded')"
@@ -383,6 +425,14 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.locator("#run").click()
             solved()
             assert len(tiles) == before
+            page.locator("#reset-routes").click()
+            assert page.locator(".unassigned-pin").count() >= 2
+            assert "Synthetic sample loaded" in page.locator("#csv-info").inner_text()
+            assert not page.locator("#run").is_disabled()
+            assert page.locator("#coverage-key").is_visible()
+            page.locator("#run").click()
+            solved()
+            page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'complete'")
             page.locator("#theme").click()
             assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-light.png"
             shot("05_light.png")

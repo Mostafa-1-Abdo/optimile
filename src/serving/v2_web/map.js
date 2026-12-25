@@ -14,7 +14,11 @@ window.DispatchMap = (() => {
     markers,
     activeData,
     activeMode = "offline",
-    demoMode = "street",
+    preferredMode = "street",
+    coverageLayer,
+    coverageRenderer,
+    coverageBounds = null,
+    showCoverage = false,
     tileFailures = 0,
     selectedVehicle = "",
     compare = false,
@@ -46,7 +50,7 @@ window.DispatchMap = (() => {
       scrollWheelZoom: true,
       zoomSnap: 0.25,
       zoomDelta: 0.75,
-      minZoom: 9,
+      minZoom: 2,
       maxZoom: 19,
     }).setView([30.064, 31.253], 12.75);
     L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
@@ -58,6 +62,8 @@ window.DispatchMap = (() => {
     map.getPane("localLabels").style.pointerEvents = "none";
     baseRenderer = L.canvas({ pane: "localBasemap", padding: 0.35 });
     roads = L.featureGroup().addTo(map);
+    coverageLayer = L.featureGroup().addTo(map);
+    coverageRenderer = L.svg({ padding: 0.5 });
     baseLayers = L.featureGroup().addTo(map);
     baseLabels = L.featureGroup().addTo(map);
     routeLayers = L.featureGroup().addTo(map);
@@ -136,7 +142,7 @@ window.DispatchMap = (() => {
   function setMode(mode, failed = false) {
     setup();
     activeMode = mode;
-    if (activeData?.input_kind === "simulation") demoMode = mode;
+    preferredMode = mode;
     q("street-map").setAttribute("aria-pressed", String(mode === "street"));
     q("offline-map").setAttribute("aria-pressed", String(mode === "offline"));
     q("map-wrap").dataset.mode = mode;
@@ -154,7 +160,7 @@ window.DispatchMap = (() => {
             ? "Named Cairo street map · offline"
             : activeData?.input_kind === "simulation"
               ? "Local Cairo road network · offline"
-              : "Private local map · no external tiles",
+              : "Local map · Cairo streets only",
         );
     }
   }
@@ -261,7 +267,7 @@ window.DispatchMap = (() => {
     if (baseMapData) drawBase();
   }
   function fit() {
-    if (!bounds || !map) return;
+    if (!map || !(bounds || (showCoverage && coverageBounds))) return;
     const mapRect = q("map").getBoundingClientRect();
     const dock = q("kpis");
     const dockRect = dock.getBoundingClientRect();
@@ -275,7 +281,7 @@ window.DispatchMap = (() => {
       dockRect.bottom > mapRect.top
         ? Math.min(mapRect.height * 0.4, mapRect.bottom - dockRect.top + 12)
         : 0;
-    map.fitBounds(bounds, {
+    map.fitBounds(bounds || coverageBounds, {
       paddingTopLeft: [30, 30],
       paddingBottomRight: [30, 30 + overlap],
       maxZoom: 16.5,
@@ -646,10 +652,6 @@ window.DispatchMap = (() => {
     draftMode = false;
     draftLayer.clearLayers();
     q("map-wrap").classList.remove("is-editing");
-    const newInput =
-      !activeData ||
-      activeData.route_id !== data.route_id ||
-      activeData.input_kind !== data.input_kind;
     activeData = data;
     compare = baselineEnabled;
     selectedVehicle = "";
@@ -664,15 +666,8 @@ window.DispatchMap = (() => {
     q("map-empty").hidden = Boolean(data.stops?.length);
     map.invalidateSize({ pan: false });
     fit();
-    // Demo catalog explicitly uses public street tiles. User custom CSV stays
-    // offline by default; Street button opt-in only exposes tile viewport.
-    if (
-      data.input_kind !== "simulation" &&
-      (newInput || data.status === "preview")
-    )
-      setMode("offline");
-    else if (newInput) setMode(demoMode);
-    else setMode(activeMode);
+    // Preserve the chosen street/offline layer while editing or re-planning.
+    if (activeMode !== preferredMode) setMode(preferredMode);
   }
   function clear() {
     setup();
@@ -692,7 +687,31 @@ window.DispatchMap = (() => {
       node("span", null, "◆ Depot"),
       node("span", null, "● Delivery stop"),
     );
-    setMode("offline");
+    if (showCoverage && coverageBounds) fit();
+  }
+  function configureCoverage(extent, enabled) {
+    setup();
+    showCoverage = enabled;
+    coverageBounds = extent
+      ? L.latLngBounds([
+          [extent.south, extent.west],
+          [extent.north, extent.east],
+        ])
+      : null;
+    coverageLayer.clearLayers();
+    q("coverage-key").hidden = !enabled || !coverageBounds;
+    if (enabled && coverageBounds) {
+      L.rectangle(coverageBounds, {
+        color: "#1687c3",
+        weight: 2.5,
+        dashArray: "7 5",
+        fill: false,
+        interactive: false,
+        className: "routing-coverage",
+        renderer: coverageRenderer,
+      }).addTo(coverageLayer);
+    }
+    if (activeMode !== preferredMode) setMode(preferredMode);
   }
   function beginDraft(extent, onClick, onMove) {
     setup();
@@ -709,7 +728,7 @@ window.DispatchMap = (() => {
     draftLayer.clearLayers();
     selectedVehicle = "";
     compare = false;
-    setMode("offline");
+    configureCoverage(extent, true);
     q("map-wrap").classList.add("is-editing");
     q("map-empty").hidden = true;
     draftBounds = L.latLngBounds([
@@ -725,29 +744,20 @@ window.DispatchMap = (() => {
         map.fitBounds(draftBounds, { padding: [32, 32], animate: false });
       }
     });
-    status("Draft mode · click a street within the outlined service area");
   }
   function renderDraft(depot, stops) {
     if (!draftMode) return;
     draftLayer.clearLayers();
-    if (draftBounds)
-      L.rectangle(draftBounds, {
-        color: "#397ce6",
-        weight: 2,
-        dashArray: "8 5",
-        fill: false,
-        interactive: false,
-      }).addTo(draftLayer);
     for (const [p, label, isDepot] of [
       ...(depot ? [[depot, "D", true]] : []),
-      ...stops.map((p, i) => [p, String(i + 1), false]),
+      ...stops.map((p) => [p, "", false]),
     ]) {
       const icon = node(
         "div",
-        isDepot ? "map-pin depot-pin" : "map-pin stop-pin",
+        isDepot ? "map-pin depot-pin" : "map-pin unassigned-pin",
         label,
       );
-      icon.style.setProperty("--pin", isDepot ? "#141414" : "#3478f6");
+      icon.style.setProperty("--pin", isDepot ? "#141414" : "#222");
       const m = L.marker([p.lat, p.lng], {
         draggable: true,
         icon: L.divIcon({
@@ -772,7 +782,6 @@ window.DispatchMap = (() => {
     q("legend").replaceChildren(
       node("span", null, "◆ Draft depot"),
       node("span", null, "● Draft delivery stops"),
-      node("span", null, "╌ Supported routing area"),
     );
   }
   function endDraft() {
@@ -820,6 +829,8 @@ window.DispatchMap = (() => {
   return {
     render,
     clear,
+    configureCoverage,
+    useOffline: () => setMode("offline"),
     fit,
     setCompare,
     selectVehicle,

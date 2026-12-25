@@ -1477,7 +1477,8 @@ body.map-expanded {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-#replay-routes {
+#replay-routes,
+#reset-routes {
   background: none;
   border: 0;
   color: var(--accent-ink);
@@ -1486,6 +1487,29 @@ body.map-expanded {
   padding: 1px 4px;
   white-space: nowrap;
 }
-#replay-routes:hover {
+#replay-routes:hover,
+#reset-routes:hover {
   text-decoration: underline;
+}
+
+#coverage-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+#coverage-key[hidden] {
+  display: none;
+}
+#coverage-key i {
+  width: 18px;
+  height: 11px;
+  border: 2px dashed #1687c3;
+  border-radius: 2px;
+}
+#reset-routes:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
