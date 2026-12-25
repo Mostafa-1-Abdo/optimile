@@ -109,6 +109,7 @@ window.DynamicDispatch = (() => {
     }
     trafficControls();
     window.GPSNavigation?.setDispatch(session, v?.vehicle || "");
+    window.GPSNavigation?.setRemoteAllowed(!busy && remote && Boolean(v?.pending));
   }
   function trafficControls() {
     if (!session) return;
@@ -181,6 +182,7 @@ window.DynamicDispatch = (() => {
   }
   function setBusy(value) {
     busy = value;
+    if (value) window.GPSNavigation?.setRemoteAllowed(false);
     for (const control of q("dynamic-controls").querySelectorAll(
       "button,input,select",
     ))
@@ -406,8 +408,31 @@ window.DynamicDispatch = (() => {
       setBusy(false);
     }
   }
+  function usableGPSOrigin() {
+    const origin = window.GPSNavigation?.replanOrigin();
+    return origin && selected()?.vehicle === origin.vehicle && supported(origin.lat,origin.lng) ? origin : null;
+  }
+  async function replanFromGPS(automatic = false) {
+    if (!session || busy || !canRemote() || picking || !selected()?.pending) return false;
+    const origin = usableGPSOrigin();
+    if (!origin) {
+      if (!automatic) eventLog("GPS position must be fresh and within the supported Cairo area.", true);
+      return false;
+    }
+    return send({kind:"gps_replan",vehicle:origin.vehicle,gps_origin:origin},
+      "Remaining deliveries replanned from your GPS location.");
+  }
   async function send(event, message) {
     if (!session || busy || !canRemote()) return false;
+    const replans = ["add","cancel","traffic_sim","traffic_clear","traffic_live",
+      "traffic_auto_on","traffic_auto_off","traffic_auto_tick"];
+    // GPS transmission is explicit: one manual request, or the driver
+    // has opted in to use fresh location for later replans.
+    if (!event.gps_origin && replans.includes(event.kind) && window.GPSNavigation?.autoEnabled()) {
+      const origin = usableGPSOrigin();
+      if (origin) event = {...event,gps_origin:origin};
+    }
+    if (event.gps_origin) window.GPSNavigation?.markReplanAttempt();
     setBusy(true);
     picking = false;
     pickKind = null;
@@ -447,7 +472,7 @@ window.DynamicDispatch = (() => {
         trafficControls();
         notice("Live traffic monitoring active.");
       } else {
-        render(data, event.kind === "complete");
+        render(data, event.kind === "complete" || Boolean(event.gps_origin));
         eventLog(
           trafficUpdate && data.traffic.source === "tomtom"
             ? message +
@@ -803,5 +828,5 @@ window.DynamicDispatch = (() => {
     }
     if (!busy) vehicleControls();
   }
-  return { setPlan, restore, connectivityChanged, isActive: () => Boolean(session || busy) };
+  return { setPlan, restore, connectivityChanged, replanFromGPS, isActive: () => Boolean(session || busy) };
 })();

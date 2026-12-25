@@ -96,6 +96,115 @@ class DynamicTests(unittest.TestCase):
     def update(self,event):
         self.state,self.result=apply(self.state,self.result,event,self.graph,None)
 
+    @staticmethod
+    def gps_origin(vehicle="Vehicle 1", lat=30.05, lng=31.245, **updates):
+        return {"vehicle": vehicle, "lat": lat, "lng": lng, "accuracy_m": 5,
+                "fix_age_seconds": 1, "elapsed_seconds": 35, **updates}
+
+    def test_gps_replan_changes_origin_without_confirming_deliveries(self):
+        from copy import deepcopy
+        self.result=plan(self.state,self.graph,None)
+        self.update({"kind":"complete","vehicle":"Vehicle 1"})
+        old=deepcopy(self.result)
+        ready=self.state["fleet"]["Vehicle 1"]["ready_seconds"]
+        self.update({"kind":"gps_replan","vehicle":"Vehicle 1","gps_origin":self.gps_origin()})
+        card=self.result["fleet"][0]
+        origin=next(p for p in self.result["stops"] if p.get("vehicle_origin"))
+        self.assertEqual((origin["lat"],origin["lng"]),(30.05,31.245))
+        self.assertEqual(self.state["fleet"]["Vehicle 1"]["ready_seconds"],ready+35)
+        self.assertEqual(self.result["completed"],old["completed"])
+        self.assertEqual(self.result["history"],old["history"])
+        self.assertEqual(card["available_cm3"],old["fleet"][0]["available_cm3"])
+        self.assertEqual(card["schedule"][0]["order"],2)
+        self.assertEqual(self.result["map"]["paths"][0]["path"][0],[31.245,30.05])
+        self.assertEqual(set(r["stop_id"] for r in self.result["pending"]),
+                         set(r["stop_id"] for r in old["pending"]))
+        self.update({"kind":"complete","vehicle":"Vehicle 1"})
+        self.assertEqual(self.result["metrics"]["pending"],0)
+
+    def test_gps_replan_other_vehicle_unchanged_and_validation_atomic(self):
+        from copy import deepcopy
+        m=fixture_manifest()
+        self.state=start(dispatch_seed(m,[3000,3000],[
+            ("Vehicle 1",[m.depot.node_id,"a"],"#000"),
+            ("Vehicle 2",[m.depot.node_id,"b"],"#111")],False))
+        self.result=plan(self.state,self.graph,None)
+        old=deepcopy(self.result)
+        self.update({"kind":"gps_replan","vehicle":"Vehicle 1","gps_origin":self.gps_origin()})
+        self.assertEqual(self.result["fleet"][1],old["fleet"][1])
+        self.assertEqual(self.result["routes"][1],old["routes"][1])
+        self.assertEqual(self.result["map"]["paths"][1],old["map"]["paths"][1])
+        self.assertEqual(self.result["revision"],1)
+        snapshot=deepcopy(self.result)
+        for origin in (self.gps_origin(accuracy_m=70),self.gps_origin(fix_age_seconds=20),
+                       self.gps_origin(lat=31.0),self.gps_origin(lat=30.055,lng=31.252),
+                       self.gps_origin(vehicle="Vehicle 99"),self.gps_origin(elapsed_seconds=-1)):
+            with self.subTest(origin=origin),self.assertRaises(ValueError):
+                apply(self.state,self.result,{"kind":"gps_replan","gps_origin":origin},self.graph,None)
+        with self.assertRaises(ValueError):
+            apply(self.state,self.result,{"kind":"complete","vehicle":"Vehicle 1",
+                "gps_origin":self.gps_origin()},None,None)
+        self.assertEqual(self.result,snapshot)
+        self.assertEqual(self.state["revision"],1)
+
+    def test_opted_in_gps_origin_is_used_with_other_replanning_events(self):
+        self.result=plan(self.state,self.graph,None)
+        self.update({"kind":"traffic_sim","lat":30.05,"lng":31.245,"radius_m":100,
+                     "multiplier":2,"gps_origin":self.gps_origin()})
+        self.assertEqual(self.result["traffic"]["source"],"simulated")
+        self.assertEqual(self.result["map"]["paths"][0]["path"][0],[31.245,30.05])
+        self.assertEqual(self.result["completed"],[])
+        self.update({"kind":"add","vehicle":"Vehicle 1","gps_origin":self.gps_origin(
+            lat=30.053,lng=31.245),"stop":{"lat":30.05,"lng":31.25,"packages":1,
+            "volume_cm3":500,"max_pkg_volume_cm3":500}})
+        self.assertEqual(self.result["map"]["paths"][0]["path"][0],[31.245,30.053])
+        self.assertEqual(len(self.result["pending"]),3)
+        self.assertEqual(self.result["fleet"][0]["available_cm3"],500)
+
+    def test_gps_replan_respects_hard_windows_transactionally(self):
+        m=fixture_manifest()
+        m=replace(m,stops=tuple(replace(s,has_time_window=True,tw_start_h=0,tw_end_h=.2) for s in m.stops))
+        self.state=start(dispatch_seed(m,[3000],[("Vehicle 1",[m.depot.node_id,"a","b"],"#000")],True))
+        self.result=plan(self.state,self.graph,None)
+        before=self.state["fleet"]["Vehicle 1"].copy()
+        with self.assertRaises(ValueError):
+            apply(self.state,self.result,{"kind":"gps_replan",
+                  "gps_origin":self.gps_origin(elapsed_seconds=3600)},self.graph,None)
+        self.assertEqual(self.state["fleet"]["Vehicle 1"],before)
+        self.assertEqual(self.state["revision"],0)
+
+    @unittest.skipUnless(httpx is not None, "optional HTTP client")
+    def test_gps_replan_api_is_revision_checked_and_recoverable(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from src.serving.dynamic_api import register_dynamic_routes
+        with TemporaryDirectory() as folder, patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":""}):
+            key=Path(folder)/"key"
+            def client():
+                app=FastAPI()
+                register_dynamic_routes(app,lambda:None,lambda:self.graph,checkpoint_key_path=lambda:key)
+                return TestClient(app)
+            with client() as c:
+                started=c.post("/api/v2/dynamic/start",json={"seed":self.seed}).json()
+                endpoint="/api/v2/dynamic/"+started["session_id"]+"/event"
+                event={"kind":"gps_replan","revision":0,"vehicle":"Vehicle 1",
+                       "gps_origin":self.gps_origin()}
+                bad=c.post(endpoint,json={**event,"gps_origin":self.gps_origin(accuracy_m=60)})
+                self.assertEqual(bad.status_code,422)
+                response=c.post(endpoint,json=event)
+                self.assertEqual(response.status_code,200,response.text)
+                current=response.json()
+                self.assertEqual(current["revision"],1)
+                self.assertEqual(c.post(endpoint,json=event).status_code,409)
+            with client() as c:
+                response=c.post("/api/v2/dynamic/resume",json={"checkpoint":current["checkpoint"]})
+                self.assertEqual(response.status_code,200,response.text)
+                restored=response.json()
+                for field in ("fleet","map","completed","pending","revision"):
+                    self.assertEqual(restored[field],current[field])
+
     def test_checkpoint_add_cancel_and_failure_is_atomic(self):
         self.result=plan(self.state,self.graph,None)
         first=self.result["fleet"][0]["schedule"][0]

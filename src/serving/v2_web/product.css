@@ -1765,6 +1765,10 @@ body.map-expanded {
 .gps-metrics > div { min-width:0; }
 .gps-metrics small { display:block; color:var(--muted); font-size:11px; line-height:1.25; }
 .gps-metrics strong { display:block; font-size:15px; margin-block-start:3px; overflow-wrap:anywhere; }
+.gps-auto-row { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin-block-start:8px; font-size:12px; }
+.gps-auto-row[hidden] { display:none; }
+.gps-auto-row label { display:inline-flex; align-items:center; gap:6px; }
+.gps-auto-row small { color:var(--muted); font-size:11px; }
 .gps-hint { font-size:11px; color:var(--muted); margin:8px 0 0; line-height:1.4; }
 .gps-card[data-state="offroute"] #gps-state,
 .gps-card[data-state="denied"] #gps-state,

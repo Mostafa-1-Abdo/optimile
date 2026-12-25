@@ -7,6 +7,18 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
 
+def snap_road_origin(graph, lat, lng, *, limit_m=150):
+    """Snap a fresh GPS origin to the same bounded road graph as the planner."""
+    coords = np.asarray(graph["coords"], dtype=float)
+    if not len(coords) or not np.isfinite([lat, lng]).all():
+        raise ValueError("GPS position is unavailable.")
+    scale = np.array([111000.0, 111000.0 * np.cos(np.radians(coords[:, 0].mean()))])
+    distance, node = cKDTree(coords * scale).query(np.array([lat, lng]) * scale)
+    if not np.isfinite(distance) or distance > limit_m:
+        raise ValueError("GPS position is outside the supported road network (150 m snap limit).")
+    return float(coords[node, 0]), float(coords[node, 1])
+
+
 def route_lines(graph, manifest, sequences, *, max_background_edges=12000):
     coords = np.asarray(graph["coords"], dtype=float)
     rows = np.asarray(graph["rows"])

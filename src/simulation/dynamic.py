@@ -3,7 +3,8 @@
 Vehicle checkpoints are advanced by explicitly completing a delivery. Each
 vehicle starts re-planning at its latest stop and own estimated clock. Orders
 stay on the vehicle carrying them; newly added parcels must be available on
-the selected vehicle. No implicit mid-route pickup, parcel transfer or GPS.
+the selected vehicle. An explicit GPS replan may relocate a vehicle origin
+without confirming any deliveries; no implicit pickup or parcel transfer.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ import numpy as np
 from src.localization.schema import Depot, RouteManifest, Stop, TravelMatrix
 from src.routing.fleet import solve_fleet
 from src.routing.schedule import evaluate_schedule
-from .map_paths import planning_road_costs, route_lines
+from .map_paths import planning_road_costs, route_lines, snap_road_origin
 from .predictor import _artifact, predict_travel_matrix, predict_service
 from .traffic import adjusted_graph, in_area, scenario
 
@@ -86,7 +87,7 @@ def shifted_manifest(state, vehicle, stops):
                    departure_date=now.date().isoformat(), departure_time=now.time().isoformat())
 
 
-def plan(state, graph, artifacts, *, previous=None, stabilize=False):
+def plan(state, graph, artifacts, *, previous=None, stabilize=False, only_vehicle=None):
     """Keep original ML contracts. Traffic delay modifies the predicted matrix,
     not the model's static-road features; Tier 3 uses the resulting costs."""
     weighted, traffic = adjusted_graph(graph, state["traffic"])
@@ -112,6 +113,22 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
              "reserved_cancelled_cm3": reserved, "sequence": [origin_id], "schedule": [],
              "drive_seconds": 0., "finish_seconds": ready}
         peak = max(peak, ready)
+        # A pure GPS replan relocates only the tracked vehicle. If traffic
+        # changed (e.g. recovered live snapshot became static), recompute all.
+        if only_vehicle and vehicle != only_vehicle and vehicle in previous_cards:
+            card = deepcopy(previous_cards[vehicle])
+            cards.append(card)
+            pending.extend(card["schedule"])
+            ids = {s.stop_id for s in stops}
+            points.extend(deepcopy(p) for p in previous["stops"] if p["id"] in ids)
+            routes.extend(deepcopy(r) for r in previous["routes"] if r["vehicle"] == vehicle)
+            paths.extend(deepcopy(r) for r in previous["map"]["paths"] if r["vehicle"] == vehicle)
+            total_drive += card["drive_seconds"]
+            service += math.fsum(row["service_seconds"] for row in card["schedule"])
+            delay += math.fsum(row["traffic_delay_seconds"] for row in card["schedule"])
+            duration += card["finish_seconds"] - ready
+            peak = max(peak, card["finish_seconds"])
+            continue
         if not stops:
             cards.append(c)
             continue
@@ -369,11 +386,46 @@ def advance_checkpoint(draft, previous, vehicle, row):
     return result
 
 
+def relocate_gps_origin(draft, graph, origin):
+    """Validate and relocate one vehicle atomically, keeping its delivery history."""
+    vehicle = origin.get("vehicle")
+    if vehicle not in draft["fleet"] or not any(
+        o["status"] == "pending" and o["vehicle"] == vehicle for o in draft["orders"].values()
+    ):
+        raise ValueError("Choose a vehicle with pending deliveries for GPS replanning.")
+    lat, lng = origin["lat"], origin["lng"]
+    accuracy, age, elapsed = (origin[k] for k in ("accuracy_m", "fix_age_seconds", "elapsed_seconds"))
+    if not all(isinstance(x, (float, int)) and not isinstance(x, bool) and math.isfinite(x)
+               for x in (lat, lng, accuracy, age, elapsed)) or not (
+                   0 <= accuracy <= 50 and 0 <= age <= 15 and 0 <= elapsed <= 14400):
+        raise ValueError("A fresh, accurate GPS position is required for replanning.")
+    if not in_area(lat, lng):
+        raise ValueError("GPS position is outside the supported Cairo routing area.")
+    snapped_lat, snapped_lng = snap_road_origin(graph, lat, lng)
+    if not in_area(snapped_lat, snapped_lng):
+        raise ValueError("GPS position is outside the supported Cairo routing area.")
+    v = draft["fleet"][vehicle]
+    # The planner's clock is simulation-relative. Add elapsed tracking/progress
+    # time, not today's wall-clock timestamp to a fictional departure date.
+    v.update(lat=snapped_lat, lng=snapped_lng, ready_seconds=v["ready_seconds"] + elapsed)
+    return vehicle
+
+
 def apply(state, previous, event, graph, artifacts, live_snapshot=None):
     """Atomic updates. Caller stores the resulting state only after success."""
     draft = deepcopy(state)
     kind = event["kind"]
     vehicle = event.get("vehicle")
+    origin = event.get("gps_origin")
+    gps_vehicle = None
+    if origin is not None:
+        if kind not in ("gps_replan", "add", "cancel", "traffic_sim", "traffic_clear", "traffic_live"):
+            raise ValueError("GPS origin is only accepted for route replanning.")
+        gps_vehicle = relocate_gps_origin(draft, graph, origin)
+        if kind in ("gps_replan", "add") and vehicle is not None and vehicle != gps_vehicle:
+            raise ValueError("GPS origin must belong to the selected vehicle.")
+    if kind == "gps_replan" and gps_vehicle is None:
+        raise ValueError("A fresh, accurate GPS position is required for replanning.")
     if kind == "complete":
         card = next((x for x in previous["fleet"] if x["vehicle"] == vehicle), None)
         if card is None or not card["schedule"]:
@@ -415,6 +467,8 @@ def apply(state, previous, event, graph, artifacts, live_snapshot=None):
         if stop.packages is None or stop.packages < 1 or not stop.volume_cm3 or not stop.max_pkg_volume_cm3:
             raise ValueError("Enter a positive parcel count and volume.")
         draft["orders"][sid] = {"stop": stop, "status": "pending", "vehicle": vehicle}
+    elif kind == "gps_replan":
+        pass  # Only the selected origin changed; delivery status is untouched.
     elif kind == "traffic_sim":
         draft["traffic"] = scenario(event["lat"], event["lng"], event["radius_m"], event["multiplier"])
     elif kind == "traffic_clear":
@@ -426,5 +480,8 @@ def apply(state, previous, event, graph, artifacts, live_snapshot=None):
     else:
         raise ValueError("Unknown dispatch event.")
     draft["revision"] += 1
-    result = plan(draft, graph, artifacts, previous=previous, stabilize=kind == "traffic_live")
+    only_vehicle = (gps_vehicle if kind == "gps_replan" and
+                    draft["traffic"]["source"] == previous["traffic"]["source"] else None)
+    result = plan(draft, graph, artifacts, previous=previous, stabilize=kind == "traffic_live",
+                  only_vehicle=only_vehicle)
     return draft, result

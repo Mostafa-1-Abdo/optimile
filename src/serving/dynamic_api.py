@@ -36,11 +36,21 @@ class NewStop(BaseModel):
     tw_end_h: float | None = Field(None, ge=-24, le=48)
 
 
+class GPSOrigin(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    vehicle: str = Field(min_length=1, max_length=30)
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    accuracy_m: float = Field(ge=0, le=50)
+    fix_age_seconds: float = Field(ge=0, le=15)
+    elapsed_seconds: float = Field(ge=0, le=14400)
+
+
 class EventRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=0)
     kind: Literal["complete", "cancel", "add", "traffic_sim", "traffic_clear", "traffic_live",
-                  "traffic_auto_on", "traffic_auto_off", "traffic_auto_tick"]
+                  "traffic_auto_on", "traffic_auto_off", "traffic_auto_tick", "gps_replan"]
     vehicle: str | None = Field(None, max_length=30)
     stop_id: str | None = Field(None, max_length=100)
     stop: NewStop | None = None
@@ -48,6 +58,7 @@ class EventRequest(BaseModel):
     lng: float | None = Field(None, ge=-180, le=180)
     radius_m: float | None = Field(None, ge=100, le=1500)
     multiplier: float | None = Field(None, gt=1, le=5)
+    gps_origin: GPSOrigin | None = None
 
 
 

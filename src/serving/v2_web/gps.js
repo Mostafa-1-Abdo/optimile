@@ -1,5 +1,5 @@
-/* Foreground, device-local GPS navigation preview. No fixes are sent to the
- * server, saved to storage, or used to record a delivery automatically. */
+/* Foreground GPS route progress. Raw fixes stay local except for explicit
+ * or opted-in replanning. A delivery is always confirmed manually. */
 "use strict";
 const NavigationGeometry = (() => {
   const R = 6371000, rad = Math.PI / 180;
@@ -79,13 +79,15 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
   const $ = id => document.getElementById(id);
   let plan = null, vehicle = "", sessionId = "", key = "", watch = null,
       enabled = false, following = true, last = null, fix = null,
-      state = "idle", generation = 0;
+      state = "idle", generation = 0, checkpointKey = "", trackingStart = 0,
+      remoteAllowed = false, offSince = 0, offCount = 0, autoEnabled = false,
+      lastAttemptAt = 0, lastAttemptPoint = null;
   const visible = () => document.visibilityState === "visible" && !$("planner").hidden;
   const messages = {
     idle:"GPS is off. Enable it to follow this vehicle.",
     waiting:"Waiting for a fresh GPS position…",
     matched:"On route · estimated progress",
-    offroute:"Off route · progress held. Return to the marked route.",
+    offroute:"Off route · replan from GPS or return to the route.",
     inaccurate:"GPS accuracy is too low · progress held.",
     stale:"GPS signal is stale · progress held.",
     denied:"Location permission denied. Enable it in your browser to try again.",
@@ -96,6 +98,25 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
   const fmtKm = m => Number.isFinite(m) ? (m < 1000 ? Math.round(m)+" m" : (m/1000).toFixed(2)+" km") : "—";
   const fmtTime = s => !Number.isFinite(s) ? "—" : s <= 0 ? "0 min" :
     s < 60 ? "<1 min" : Math.ceil(s/60)+" min";
+  function replanOrigin() {
+    if (!enabled || !visible() || !plan || !fix || !["matched","offroute"].includes(state))
+      return null;
+    const age = Math.max(0,(Date.now()-fix.time)/1000);
+    if (age > 15 || fix.accuracy < 0 || fix.accuracy > 50) return null;
+    const consumed = last ? plan.nextDrive - NavigationGeometry.remaining(plan,last.along).nextDrive : 0;
+    return {vehicle,lat:fix.lat,lng:fix.lng,accuracy_m:fix.accuracy,
+      fix_age_seconds:age,elapsed_seconds:Math.min(14400,Math.max(0,consumed,(Date.now()-trackingStart)/1000))};
+  }
+  function markReplanAttempt() {
+    lastAttemptAt = Date.now();
+    if (fix) lastAttemptPoint = [fix.lng,fix.lat];
+    offSince = 0; offCount = 0;
+  }
+  function shouldAutoReplan() {
+    return autoEnabled && remoteAllowed && state === "offroute" && offCount >= 2 &&
+      fix.time-offSince >= 8000 && Date.now()-lastAttemptAt >= 60000 && replanOrigin() &&
+      (!lastAttemptPoint || NavigationGeometry.distance(lastAttemptPoint,[fix.lng,fix.lat]) >= 50);
+  }
   function paint() {
     const card = $("gps-card");
     card.hidden = !sessionId;
@@ -106,6 +127,11 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
     $("gps-follow").hidden = !enabled;
     $("gps-follow").setAttribute("aria-pressed",String(following));
     $("gps-follow").textContent = following ? "Following position" : "Center on position";
+    $("gps-replan").hidden = !enabled;
+    $("gps-replan").disabled = !remoteAllowed || !replanOrigin();
+    $("gps-auto-row").hidden = !enabled;
+    $("gps-auto").checked = autoEnabled;
+    $("gps-auto").disabled = !remoteAllowed;
     if (card.dataset.state !== state) $("gps-state").textContent = messages[state];
     card.dataset.state = state;
     $("gps-vehicle").textContent = vehicle;
@@ -127,6 +153,8 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
   function stop(reason = "idle") {
     clearWatcher();
     enabled = false; last = null; fix = null; following = true;
+    autoEnabled = false; offSince = 0; offCount = 0;
+    lastAttemptAt = 0; lastAttemptPoint = null; trackingStart = 0;
     state = reason; paint();
   }
   function onFix(position) {
@@ -135,13 +163,18 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
     const next = {lat:c.latitude,lng:c.longitude,accuracy:c.accuracy,time:position.timestamp};
     if (!Number.isFinite(next.time) || Date.now()-next.time > 15000 ||
         next.time-Date.now()>5000 || (fix && next.time <= fix.time)) {
-      state = "stale"; paint(); return;
+      state = "stale"; offSince=0; offCount=0; paint(); return;
     }
     const result = NavigationGeometry.project(plan,next,last);
     if (result.kind !== "inaccurate") fix = next;
     state = result.kind;
     if (result.kind === "matched") last = result;
+    if (result.kind === "offroute") {
+      if (!offCount) offSince = next.time;
+      offCount++;
+    } else { offSince=0; offCount=0; }
     paint();
+    if (shouldAutoReplan()) window.DynamicDispatch?.replanFromGPS(true);
   }
   function startWatch() {
     if (!enabled || !plan || !visible() || watch !== null) return;
@@ -165,6 +198,13 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
     const nextPlan = NavigationGeometry.prepare(route,card?.schedule);
     const nextKey = nextPlan ? JSON.stringify([selectedVehicle,card.schedule[0].stop_id,nextPlan.path,nextPlan.end]) : "";
     const changedVehicle = nextId !== sessionId || selectedVehicle !== vehicle;
+    const origin = data?.stops?.find(s=>s.vehicle_origin && s.vehicle===selectedVehicle);
+    const nextCheckpoint = JSON.stringify([nextId,selectedVehicle,origin?.lat,origin?.lng,
+      card?.ready_seconds,card?.completed]);
+    if (checkpointKey !== nextCheckpoint) {
+      checkpointKey = nextCheckpoint; trackingStart = Date.now();
+      offSince = 0; offCount = 0;
+    }
     sessionId = nextId; vehicle = selectedVehicle; plan = nextPlan;
     if (changedVehicle || !plan) {
       key = nextKey; stop(plan ? "idle" : "finished"); return;
@@ -185,12 +225,18 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
     if (enabled) { stop(); return; }
     if (!plan) return;
     enabled = true; following = true; last = null; fix = null;
+    trackingStart = Date.now(); offSince = 0; offCount = 0;
     // Honor the selected basemap. The existing connectivity/tile-error
     // handlers fall back to bundled roads when the street layer is unavailable.
     DispatchMap.selectVehicle(vehicle);
     startWatch();
   };
   $("gps-follow").onclick = () => { following = !following; paint(); };
+  $("gps-replan").onclick = () => window.DynamicDispatch?.replanFromGPS(false);
+  $("gps-auto").onchange = () => {
+    autoEnabled = enabled && remoteAllowed && $("gps-auto").checked;
+    offSince=0; offCount=0; paint();
+  };
   window.addEventListener("optimile-gps-pan",()=>{ if (enabled && following) {following=false;paint();} });
   function visibility() {
     if (!enabled) return;
@@ -199,12 +245,14 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
   }
   document.addEventListener("visibilitychange",visibility);
   window.addEventListener("optimile-page-change",visibility);
-  window.addEventListener("pagehide",()=>{ clearWatcher(); enabled=false; last=null; fix=null; });
+  window.addEventListener("pagehide",()=>{ clearWatcher(); enabled=false; autoEnabled=false; last=null; fix=null; });
   window.addEventListener("pageshow",()=>{ if (!enabled) { state=plan?"idle":"finished"; paint(); } });
   setInterval(()=>{
     if (enabled && visible() && fix && Date.now()-fix.time>15000 && ["matched","offroute"].includes(state)) {
-      state="stale"; paint();
+      state="stale"; offSince=0; offCount=0; paint();
     }
   },1000);
-  return {setDispatch, stop:()=>{sessionId="";plan=null;stop();}};
+  return {setDispatch, replanOrigin, markReplanAttempt, autoEnabled:()=>autoEnabled,
+    setRemoteAllowed(value) { remoteAllowed=Boolean(value); paint(); },
+    stop:()=>{sessionId="";plan=null;stop();}};
 })();

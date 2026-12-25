@@ -110,6 +110,7 @@ def check(chromium_path=None, port=8786):
                 context.set_geolocation({"longitude":fixture["second"][0],
                     "latitude":fixture["second"][1],"accuracy":150})
                 state("inaccurate")
+                assert page.locator("#gps-replan").is_disabled()
                 assert distance() == after
                 assert len(posts) == before, "GPS unexpectedly posted to the API"
                 assert page.evaluate("OfflineDispatch.get().active.metrics.pending") == fixture["pending"]
@@ -123,6 +124,7 @@ def check(chromium_path=None, port=8786):
                 page.wait_for_timeout(1100)
                 position(fixture["third"])
                 state("matched")
+                assert page.locator("#gps-replan").is_disabled()
                 assert distance() <= after
                 assert len(posts) == before
                 assert page.evaluate("OfflineDispatch.get().active.metrics.pending") == fixture["pending"]
@@ -152,6 +154,60 @@ def check(chromium_path=None, port=8786):
                 assert page.locator("#map-wrap").get_attribute("data-mode") == "offline"
                 page.locator("#gps-toggle").click()
                 state("idle")
+                # A driver can activate GPS after leaving the depot. Choose a
+                # real road-graph vertex from a later leg, far from the active leg.
+                def offroute_point():
+                    return page.evaluate("""() => {
+                      const s=OfflineDispatch.get().active, v=s.fleet[0],
+                        p=NavigationGeometry.prepare(s.map.paths[0],v.schedule);
+                      const candidate=p.path.slice(p.end+1).find(point=>
+                        NavigationGeometry.distance(point,p.path[0])>250 &&
+                        NavigationGeometry.project(p,{lng:point[0],lat:point[1],accuracy:4,time:Date.now()}).kind==="offroute");
+                      if(!candidate)throw Error("No suitable late-start road point");
+                      return candidate;
+                    }""")
+                late=offroute_point()
+                position(late)
+                page.locator("#gps-toggle").click()
+                state("offroute")
+                assert not page.locator("#gps-auto").is_checked()
+                page.wait_for_function("!document.querySelector('#gps-replan').disabled")
+                rev=page.evaluate("OfflineDispatch.get().active.revision")
+                manual_posts=len(posts)
+                page.locator("#gps-replan").click()
+                page.wait_for_function("r=>OfflineDispatch.get().active.revision===r+1",arg=rev,timeout=120000)
+                assert len(posts)==manual_posts+1
+                def verify_origin(point):
+                    result=page.evaluate("""point=>{
+                      const s=OfflineDispatch.get().active, origin=s.stops.find(x=>x.vehicle_origin);
+                      return {metres:NavigationGeometry.distance([origin.lng,origin.lat],point),
+                        completed:s.completed.length,pending:s.metrics.pending,
+                        first:s.fleet[0].schedule[0].order,path:s.map.paths[0].path[0]};
+                    }""",point)
+                    assert result["metres"]<1, result
+                    assert result["completed"]==0 and result["pending"]==fixture["pending"] and result["first"]==1
+                    assert abs(result["path"][0]-point[0])<1e-6 and abs(result["path"][1]-point[1])<1e-6
+                verify_origin(late)
+                # Start a new foreground tracking session; opt in to automatic
+                # reroutes. Sustained off-route fixes trigger exactly one replan.
+                page.locator("#gps-toggle").click()
+                state("idle")
+                page.locator("#gps-toggle").click()
+                state("matched")
+                page.locator("#gps-auto").check()
+                auto_point=offroute_point()
+                page.wait_for_timeout(1100)
+                position(auto_point)
+                state("offroute")
+                rev=page.evaluate("OfflineDispatch.get().active.revision")
+                auto_posts=len(posts)
+                page.wait_for_timeout(8500)
+                position(auto_point)
+                page.wait_for_function("r=>OfflineDispatch.get().active.revision===r+1",arg=rev,timeout=120000)
+                verify_origin(auto_point)
+                assert len(posts)==auto_posts+1
+                page.locator("#gps-toggle").click()
+                state("idle")
                 context.set_offline(True)
                 # Reload while offline: dispatch remains, GPS must be opt-in
                 # every page load; no last fix persisted.
@@ -169,7 +225,7 @@ def check(chromium_path=None, port=8786):
                 assert page.locator("#dynamic-complete").is_enabled()
                 assert not issues, issues
                 browser.close()
-            print("PASS: Street/Offline selection, connectivity fallback, foreground GPS, route progress, off-route/low-accuracy hold, offline fix, RTL/fullscreen, no GPS POST, opt-in after reload, denied permission.")
+            print("PASS: Street/Offline selection, connectivity fallback, foreground GPS, route progress, off-route/low-accuracy hold, offline fix, RTL/fullscreen, no passive GPS POST, late-start manual replan, opt-in auto replan, opt-in after reload, denied permission.")
         finally:
             server.terminate()
             try:
