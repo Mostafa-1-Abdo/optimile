@@ -68,9 +68,17 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 issues = []
                 page.on("pageerror", lambda e: issues.append(str(e)))
                 page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
+                # Emulate the no-native-prompt case (e.g. iOS Safari).
+                page.add_init_script("window.addEventListener('beforeinstallprompt', e=>{e.preventDefault();e.stopImmediatePropagation();}, true)")
                 page.goto(address, wait_until="domcontentloaded")
                 page.wait_for_function("OfflineDispatch.ready && !!navigator.serviceWorker.controller", timeout=90000)
                 assert page.evaluate("async()=>Boolean(await caches.match('/') && await caches.match('/api/v2/basemap'))")
+                assert page.locator("#saved-count").is_visible()
+                assert page.locator("#install-app").is_visible()
+                page.locator("#install-app").click()
+                assert "Add to Home Screen" in page.locator("#install-dialog").inner_text()
+                page.locator("#install-close").click()
+                assert page.locator("#install-app").is_visible()
                 page.wait_for_function("!document.querySelector('#run').disabled")
                 page.locator("#route").select_option("EGSIM_00137")
                 page.locator("#vehicles").fill("2")
@@ -107,6 +115,8 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 assert [r["order"] for r in local["history"]] == [1, 1]
                 page.locator("#language").click()
                 page.wait_for_function("document.documentElement.dir==='rtl'")
+                assert page.locator("#language").inner_text() == "English"
+                assert page.locator("#saved-count").is_visible()
                 page.reload(wait_until="domcontentloaded")
                 page.wait_for_function("!document.querySelector('#dynamic-controls').hidden", timeout=60000)
                 assert page.locator("html").get_attribute("lang") == "ar"
@@ -156,6 +166,7 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 assert page.evaluate("async path=>!(await caches.match(path))", address + endpoint)
                 page.locator("#language").click()
                 assert page.locator("html").get_attribute("dir") == "ltr"
+                assert page.locator("#language").inner_text() == "العربية"
                 assert page.locator("#page-title").inner_text() == "Manage dispatch"
                 page.wait_for_timeout(300)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

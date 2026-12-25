@@ -240,19 +240,47 @@ window.OfflineDispatch = (() => {
       updateStatus();
     }
   });
-  let installPrompt = null;
+  let installPrompt = null, installedInBrowser = false;
+  const standalone = window.matchMedia("(display-mode: standalone)");
+  function installVisibility() {
+    q("install-app").hidden = installedInBrowser || standalone.matches || navigator.standalone === true;
+    q("install-app").setAttribute("aria-haspopup", installPrompt ? "false" : "dialog");
+  }
+  function showInstallGuide() {
+    const dialog = q("install-dialog");
+    if (!dialog.open) dialog.showModal();
+  }
+  installVisibility();
+  standalone.addEventListener?.("change", installVisibility);
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     installPrompt = event;
-    q("install-app").hidden = false;
+    installVisibility();
+  });
+  window.addEventListener("appinstalled", () => {
+    installedInBrowser = true;
+    installPrompt = null;
+    installVisibility();
   });
   q("install-app").onclick = async () => {
-    if (!installPrompt) return;
-    await installPrompt.prompt();
+    if (!installPrompt) {
+      showInstallGuide();
+      return;
+    }
+    const prompt = installPrompt;
     installPrompt = null;
-    q("install-app").hidden = true;
-    navigator.storage?.persist?.().catch(() => {});
+    installVisibility();
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice?.outcome === "accepted") navigator.storage?.persist?.().catch(() => {});
+      // A dismissed prompt is consumed; keep the install control visible
+      // with manual instructions. Hide only when installation is confirmed.
+    } catch {
+      showInstallGuide();
+    }
   };
+  q("install-close").onclick = () => q("install-dialog").close();
   q("offline-export").onclick = async () => {
     try {
       const r = await load(), data = projected(r);

@@ -26,7 +26,6 @@
   padding-left: 0;
   padding-right: 24px;
 }
-:root[dir="rtl"] #saved-count { margin-left: 0; margin-right: 3px; }
 :root[dir="rtl"] .notice.error { border-left: 0; border-right: 3px solid var(--danger); }
 :root[dir="rtl"] .summary-dock article {
   border-right: 0;
@@ -70,26 +69,57 @@
   :root[dir="rtl"] .summary-dock article:nth-child(3n) { border-left: 0; }
    :root[dir="rtl"] .map-tools { right: 10px; left: auto; }
 }
+/* Keep the full language name and badge clear at intermediate tablet widths. */
+@media (min-width:761px) and (max-width:1000px) {
+  .topbar-inner { gap: 12px; padding-inline: 18px; }
+  .topbar-inner .brand { width: 130px; height: 60px; }
+  .topbar-inner .brand-logo { width: 154px; top: -8px; }
+  .top-nav { gap: 14px; padding-inline-start: 14px; }
+  :root[dir="rtl"] .top-nav { padding-left: 0; padding-right: 14px; }
+  .top-nav button { font-size: 15px; padding-inline: 4px; }
+  .language-switch { padding-inline: 8px; }
+}
 @media (max-width:760px) {
-  .topbar-inner { gap: 6px; }
+  .topbar-inner { gap: 5px; padding-inline: 9px; }
   .topbar-inner .brand { width: 84px; }
   .topbar-inner .brand-logo { width: 102px; }
   .top-nav { gap: 4px; }
   .top-nav button { font-size: 11px; padding: 0 2px; }
-  .language-switch { min-height: 34px; padding: 5px 7px; font-size: 12px; }
-  .theme-switch { width: 32px; }
+  .language-switch { min-height: 34px; padding: 5px 6px; font-size: 12px; }
+  .theme-switch { width: 30px; }
   :root[dir="rtl"] .top-nav { border-right: 0; padding-right: 0; }
   :root[dir="rtl"] .top-nav button { font-size: 11px; }
   :root[dir="rtl"] .summary-dock article:nth-child(even) { border-left: 0; }
   :root[dir="rtl"] .map-tools { right: 8px; left: auto; }
   :root[dir="rtl"] .config-head h1 { letter-spacing: normal; font-size: clamp(27px, 8.3vw, 35px); }
 }
-@media (max-width:360px) {
-  .topbar-inner { padding-inline: 8px; gap: 4px; }
-  .topbar-inner .brand { width: 72px; }
-  .topbar-inner .brand-logo { width: 90px; }
-  .top-nav { gap: 3px; }
-  .top-nav button, :root[dir="rtl"] .top-nav button { font-size: 10px; }
-  .language-switch { padding: 5px; font-size: 11px; }
-  .theme-switch { width: 30px; }
+/* On very narrow phones the navigation gets its own row rather than
+   hiding the counter or shrinking a full language name to an abbreviation. */
+@media (max-width:440px) {
+  .topbar-inner {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    grid-template-rows: 42px 35px;
+    gap: 0 8px;
+    height: auto;
+    padding: 3px 10px 0;
+  }
+  .topbar-inner .brand { grid-column: 1; grid-row: 1; width: 95px; height: 42px; }
+  .topbar-inner .brand-logo { width: 110px; }
+  #language { grid-column: 2; grid-row: 1; }
+  #theme { grid-column: 3; grid-row: 1; width: 32px; }
+  .top-nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    height: 35px;
+    gap: 6px;
+    border: 0;
+    padding: 0;
+  }
+  .top-nav button, :root[dir="rtl"] .top-nav button {
+    flex: 1 1 auto;
+    font-size: 12px;
+  }
+  #saved-link { flex-grow: 1.5; }
 }

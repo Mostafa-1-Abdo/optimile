@@ -424,6 +424,14 @@ Saved dispatch opened. Checking server progress.|تم فتح عملية التو
 Saved dispatch opened offline. You can complete the next stops.|تم فتح عملية التوصيل المحفوظة دون إنترنت. يمكنك إكمال النقاط التالية.
 Offline dispatch|التوصيل دون إنترنت
 Install app|تثبيت التطبيق
+Install OptiMile|تثبيت OptiMile
+iPhone or iPad|آيفون أو آيباد
+Open this site in Safari, tap Share, choose Add to Home Screen, then tap Add.|افتح الموقع في Safari، واضغط مشاركة، ثم اختر إضافة إلى الشاشة الرئيسية واضغط إضافة.
+Android or desktop|أندرويد أو الكمبيوتر
+Open the browser menu and choose Install app or Add to Home Screen, if available.|افتح قائمة المتصفح واختر تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية، إن كان الخيار متاحًا.
+Open OptiMile online first. Wait until the offline map is ready, then optimize and start a dispatch before disconnecting.|افتح OptiMile أولًا أثناء الاتصال بالإنترنت. انتظر حتى تصبح الخريطة دون اتصال جاهزة، ثم حسّن المسارات وابدأ التوصيل قبل فصل الإنترنت.
+Done|تم
+On iPhone or iPad: open OptiMile in Safari, tap Share, choose Add to Home Screen, then tap Add. On Android or desktop, use the browser's Install app or Add to Home Screen option if available.|على آيفون أو آيباد: افتح OptiMile في Safari، واضغط مشاركة، ثم اختر إضافة إلى الشاشة الرئيسية واضغط إضافة. على أندرويد أو الكمبيوتر استخدم خيار تثبيت التطبيق أو إضافة إلى الشاشة الرئيسية في المتصفح إن كان متاحًا.
 Sync now|مزامنة الآن
 Synchronize now|مزامنة الآن
 Download progress|تنزيل التقدّم
@@ -599,7 +607,7 @@ Synced|تمت المزامنة
     document.documentElement.dataset.language = language;
     const button = document.getElementById("language");
     if (button) {
-      button.textContent = language === "ar" ? "EN" : "العربية";
+      button.textContent = language === "ar" ? "English" : "العربية";
       button.setAttribute("lang", language === "ar" ? "en" : "ar");
       button.setAttribute("aria-label", language === "ar" ? "Switch to English" : "التبديل إلى العربية");
       button.title = language === "ar" ? "Switch to English" : "التبديل إلى العربية";

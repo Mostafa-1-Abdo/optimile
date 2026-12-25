@@ -34,7 +34,7 @@
             Plan
           </button>
           <button id="saved-link" type="button">
-            Saved routes <small id="saved-count">0</small>
+            Saved routes <small id="saved-count" aria-live="polite">0</small>
           </button>
           <button id="help-link" type="button">Help</button>
         </nav>
@@ -72,7 +72,7 @@
           <span id="offline-message" role="status">Online · preparing offline map…</span>
           <small id="offline-count"></small></div>
         <div class="offline-actions">
-          <button id="install-app" type="button" class="secondary" hidden>Install app</button>
+          <button id="install-app" type="button" class="secondary" aria-haspopup="dialog">Install app</button>
           <button id="offline-retry" type="button" class="secondary" hidden>Retry synchronization</button>
           <button id="offline-export" type="button" class="secondary" hidden>Export offline progress</button>
         </div>
@@ -790,6 +790,7 @@
           </div>
         </div>
         <h3>Offline dispatch</h3>
+        <p class="fine">On iPhone or iPad: open OptiMile in Safari, tap Share, choose Add to Home Screen, then tap Add. On Android or desktop, use the browser's Install app or Add to Home Screen option if available.</p>
         <p class="fine">Open the app online first, optimize and start a dispatch to save it on this device. Wait until the offline map is ready. You can install the app from your browser or add it to your home screen. While offline, view your saved route and complete the next stops. New optimization, added or cancelled orders and live traffic need a connection. Completed stops synchronize in order when you reconnect. If synchronization cannot be recovered, export your saved progress before returning to the planner. Device storage may be cleared by the browser; save only fictional demo stops on a device you trust.</p>
         <p class="fine">
           This local pilot uses simulated delivery data and static road
@@ -807,6 +808,23 @@
         </p>
       </section>
     </main>
+    <dialog id="install-dialog" aria-labelledby="install-title">
+      <h3 id="install-title">Install OptiMile</h3>
+      <div class="install-guide">
+        <div>
+          <strong>iPhone or iPad</strong>
+          <p class="fine">Open this site in Safari, tap Share, choose Add to Home Screen, then tap Add.</p>
+        </div>
+        <div>
+          <strong>Android or desktop</strong>
+          <p class="fine">Open the browser menu and choose Install app or Add to Home Screen, if available.</p>
+        </div>
+        <p class="fine">Open OptiMile online first. Wait until the offline map is ready, then optimize and start a dispatch before disconnecting.</p>
+      </div>
+      <div class="dialog-actions">
+        <button id="install-close" class="primary" type="button">Done</button>
+      </div>
+    </dialog>
     <dialog id="save-dialog" aria-labelledby="save-title">
       <form id="save-form">
         <h3 id="save-title">Save dispatch</h3>

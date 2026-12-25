@@ -180,10 +180,31 @@ p {
   height: 3px;
   background: var(--accent);
 }
+#saved-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+#saved-link:disabled {
+  opacity: .65;
+}
 #saved-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 23px;
+  height: 21px;
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
   font-size: 11px;
-  color: var(--muted);
-  margin-left: 3px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 #saved-count:empty {
   display: none;
@@ -1132,6 +1153,15 @@ dialog h3 {
   width: auto;
   margin: 0;
 }
+.install-guide {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+.install-guide strong {
+  display: block;
+  font-size: 14px;
+}
 
 .product-footer {
   display: none;
@@ -1253,7 +1283,13 @@ dialog h3 {
     padding: 0 3px;
   }
   #saved-count {
-    display: none;
+    min-width: 18px;
+    height: 18px;
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+  #saved-link {
+    gap: 3px;
   }
   .theme-switch {
     width: 34px;
