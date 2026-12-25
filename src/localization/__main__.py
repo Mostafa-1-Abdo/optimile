@@ -55,6 +55,14 @@ def make_parser():
     matrix.add_argument("--source-name", required=True)
     matrix.add_argument("--out")
 
+    osrm = commands.add_parser("build-osrm-matrix", help="Build estimated travel times against a local OSRM service.")
+    osrm.add_argument("--manifest", required=True)
+    osrm.add_argument("--endpoint", default="http://127.0.0.1:5000")
+    osrm.add_argument("--source-name", required=True, help="Map extract date and vehicle profile for provenance.")
+    osrm.add_argument("--block-size", type=int, default=40)
+    osrm.add_argument("--timeout", type=float, default=30)
+    osrm.add_argument("--out", required=True)
+
     amazon = commands.add_parser("import-amazon", help="Extract one Amazon route from keyed JSON files.")
     amazon.add_argument("--route-id", required=True)
     amazon.add_argument("--routes", required=True)
@@ -81,6 +89,14 @@ def make_parser():
     stage.add_argument("--max-pairs-per-origin", type=int)
     stage.add_argument("--seed", type=int, default=42)
     stage.set_defaults(out=None)
+
+    schedule = commands.add_parser("evaluate-schedule", help="Check arrival, waiting and time-window lateness for a supplied route order.")
+    schedule.add_argument("--manifest", required=True)
+    schedule.add_argument("--matrix", required=True)
+    schedule.add_argument("--sequence", required=True, help="JSON array of node IDs, starting at the depot.")
+    schedule.add_argument("--service-source", choices=["planned", "observed"], default="planned")
+    schedule.add_argument("--assumed-service-seconds", type=float)
+    schedule.add_argument("--out")
 
     bench = commands.add_parser("benchmark", help="Optimize and evaluate supplied directed matrices.")
     bench.add_argument("--manifest", required=True)
@@ -129,6 +145,13 @@ def main(argv=None) -> int:
                                      departure_timezone=args.departure_timezone).to_dict()
         elif args.command == "import-matrix":
             data = load_matrix_csv(args.csv, source_kind=args.source_kind, source_name=args.source_name).to_dict()
+        elif args.command == "build-osrm-matrix":
+            from .road_network import build_osrm_matrix
+            if Path(args.out).exists():
+                raise FileExistsError(f"Output already exists: {args.out}")
+            data = build_osrm_matrix(RouteManifest.from_dict(read_json(args.manifest)),
+                                     endpoint=args.endpoint, source_name=args.source_name,
+                                     block_size=args.block_size, timeout=args.timeout).to_dict()
         elif args.command == "import-amazon":
             if bool(args.travel_times) != bool(args.matrix_out):
                 raise ValueError("--travel-times and --matrix-out must be provided together.")
@@ -154,6 +177,15 @@ def main(argv=None) -> int:
         elif args.command == "stage-training":
             from .staging import export_staging
             data = export_staging(args.cases, args.output_dir, max_pairs_per_origin=args.max_pairs_per_origin, seed=args.seed)
+        elif args.command == "evaluate-schedule":
+            from src.routing.schedule import evaluate_schedule
+            sequence = read_json(args.sequence)
+            if not isinstance(sequence, list):
+                raise ValueError("Sequence file must be a JSON array of node IDs.")
+            data = evaluate_schedule(RouteManifest.from_dict(read_json(args.manifest)),
+                                     TravelMatrix.from_dict(read_json(args.matrix)), sequence,
+                                     service_source=args.service_source,
+                                     assumed_service_seconds=args.assumed_service_seconds)
         elif args.command == "benchmark":
             data = _run_case(args.manifest, args.matrix, args.reference_matrix, args)
         else:

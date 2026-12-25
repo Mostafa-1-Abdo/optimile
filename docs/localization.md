@@ -82,7 +82,17 @@ A labeled matrix CSV uses the first row for the column IDs and the first column 
 python -m src.localization import-matrix --csv workspace/localization/road_matrix.csv --source-kind road_network_estimate --source-name "Approved road travel-time source" --out workspace/localization/road_matrix.json
 ```
 
-This CLI does not contact any external routing service or send private coordinates anywhere. Obtain matrices with permission and keep source credentials outside Git.
+The import command does not contact a routing service. Obtain matrices with permission and keep source credentials outside Git.
+
+### Build a matrix using a self-hosted OSRM instance
+
+The optional road-network adapter contacts only an explicit loopback HTTP endpoint, with proxies and redirects disabled. Prepare a dated road extract (for example, an Egyptian OpenStreetMap extract) using a driving profile and run OSRM locally with a table-size allowance of at least 80 coordinates. Keep customer coordinates in the approved environment; this command will not call a public routing API.
+
+```bash
+python -m src.localization build-osrm-matrix --manifest workspace/localization/company_route.json --endpoint http://127.0.0.1:5000 --source-name "Egypt OSM extract YYYY-MM-DD, car profile" --block-size 40 --out workspace/localization/road_matrix.json
+```
+
+The adapter batches rectangular directed tables and preserves node identity. It rejects unreachable/null edges, invalid responses, and nonzero diagonals rather than silently substituting a straight-line estimate. It labels the result `road_network_estimate` (seconds); this is neither live traffic nor observed delivery performance. Do not use such estimates as if they were independent real-world validation labels. Verify the map extract date and routing profile for any report. The local server/map itself is not bundled; tests use deterministic mock responses.
 
 ### Amazon raw records
 
@@ -123,6 +133,16 @@ When a reference is supplied, the report includes:
 For many routes, save a JSON case array using paths relative to its location (see `examples/localization/fixture_cases.json`) with `manifest`, `matrix`, and optional `reference_matrix`, then run `benchmark-batch`. Cohorts are grouped by source, dataset split, objective/reference provenance and method. Reported percentages are unweighted means over routes with defined metrics, with sample counts. No cohort mixes absent and supplied references. Matrix-error cohorts also report pooled edge-weighted MAE/RMSE/bias independently of the number of methods. Reports include canonical SHA-256 fingerprints of the normalized manifest and aligned input matrices.
 
 These are **new research reports**, not replacements for the historical 407-route V1 standalone benchmark or the distinct 10-route V1 cascading check.
+
+### Diagnose time windows on a fixed route
+
+To evaluate whether an optimized sequence would meet delivery windows, save its `sequence` array from a benchmark result to a separate JSON file, then run:
+
+```bash
+python -m src.localization evaluate-schedule --manifest workspace/localization/company_route.json --matrix workspace/localization/road_matrix.json --sequence workspace/localization/route_order.json --service-source planned --out workspace/localization/schedule.json
+```
+
+This computes arrival, waiting, service start, service duration, departure, and lateness relative to departure. A known window constrains the **start of service**, not the end; early arrivals wait. Unknown windows and service duration are not silently treated as zero; downstream schedule times become unknown. A known violation is reported even when later stops cannot be evaluated. If intentionally simulating a fixed missing service duration, specify `--assumed-service-seconds` and the output records the assumptions. `--service-source observed` is for retrospective diagnostics only and does not automatically mix planned and observed labels. This is a diagnostic, not hard-window optimization; results are conditional on the supplied matrix and service assumptions.
 
 ## 4. Stage data for future supervised training
 
