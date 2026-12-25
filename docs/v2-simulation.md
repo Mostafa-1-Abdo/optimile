@@ -1,0 +1,81 @@
+# OptiMile V2 · Egypt simulation pilot
+
+This isolated pilot is **not** a measured Egyptian logistics deployment. All orders, parcel details, service times, traffic variability and simulated driver sequences are fictional. Stop locations and directed road connectivity come from the public OpenStreetMap network for central Cairo (Geofabrik, 2026-12-01 snapshot, ODbL). No paid maps, external runtime API or customer addresses are required. Transport for Cairo observed public-transport speeds (CC BY 4.0) are contextual, not courier labels. V1 remains untouched.
+
+## Start locally
+
+Use Python 3.12 and a clean virtual environment in the repository root (Windows PowerShell):
+
+```powershell
+git fetch origin
+git switch feat/v2-localization-foundation
+git pull --ff-only origin feat/v2-localization-foundation
+py -3.12 -m venv .venv-v2
+.\.venv-v2\Scripts\python.exe -m pip install -r requirements-simulation-rl.txt
+```
+
+Download the V2 local bundle from the project's existing Drive folder; extract it **into the repository root**. It creates separate `data_v2/` and `workspace_v2/` folders. Do not replace V1's `data/` or `workspace/`. Only use trusted joblib and torch artifacts created for this experiment.
+
+```powershell
+.\.venv-v2\Scripts\python.exe -m uvicorn src.serving.v2_api:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/ in your browser. No API key. Use the test-route catalog, select a routing strategy, toggle time windows or vehicle count, examine a map and manifest, and export JSON. The map is static estimated road geometry, not navigation. Hard windows and fleet solve using OR-Tools; PPO and other candidates remain research alternatives for unconstrained single-vehicle open routes. Capacity is a volume constraint only. Fleet comparisons with one synthetic driver are intentionally not made.
+
+The API includes `/health`, `/api/v2/catalog`, `/api/v2/metrics`, `/api/v2/plan`, `/predict` and interactive `/docs`. Bind to loopback only. Authentication, production load and security are not implemented.
+
+For macOS/Linux use `python3.12 -m venv .venv-v2` and `./.venv-v2/bin/python` in place of the Windows interpreter path.
+
+## V2 workspace layout
+
+```
+data_v2/
+  raw/
+    cairo_osm_road_graph_odbl.npz
+    egypt_sim_pilot/
+      metadata.json
+      manifests/
+      matrices/
+      road_baselines/
+      packages.jsonl
+  processed/
+    dataset_01/
+      tier1/
+      tier2/
+workspace_v2/
+  artifacts/
+    tier1/     best_model.joblib, benchmark.*
+    tier2/     best_model.joblib, benchmark.*
+    tier3/     best_strategy.json, benchmark.*, ppo_candidate/
+  reports/
+  mlflow.db
+  mlruns/
+```
+
+The initial pilot used a chronological 112/24/24 route train/validation/test split over 160 routes, 2,982 stops and 4,630 synthetic parcels. Supervised features use only independent road-network estimates and known input features. Candidate selection uses validation MAE, and routing strategy selection uses validation simulated-reference cost. Numbers on the test partition are developmental simulation evidence; further validation on independent real records is required.
+
+* Tier 1 compares linear, tree, neural and kernel methods plus road-estimate and median baselines.
+* Tier 2 compares linear, tree, neural and kernel methods plus planned-service and median baselines.
+* Tier 3 compares nearest neighbor, local-search variants, OR-Tools and a newly trained synthetic BC + PPO pointer policy, against simulated driver order.
+* Separate experiments and reports prevent contamination of V1's MLflow tracker.
+
+The original experiment per-model validation/test scores are in the bundled reports. To inspect the tracking database after moving the bundle, run:
+
+```powershell
+.\.venv-v2\Scripts\python.exe -m src.simulation.relocate_mlflow --workspace workspace_v2
+.\.venv-v2\Scripts\python.exe -m mlflow ui --backend-store-uri sqlite:///workspace_v2/mlflow.db --host 127.0.0.1 --port 5000
+```
+
+Open http://127.0.0.1:5000. The relocation script updates V2 local artifact URIs and preserves a backup; original V1 tracking is never touched.
+
+## Repeat a new experiment
+
+```powershell
+.\.venv-v2\Scripts\python.exe -m src.simulation.run_pipeline --dataset data_v2/raw/egypt_sim_pilot --workspace workspace_v2_repeat --processed-dir data_v2/processed/dataset_repeat --seed 42
+```
+
+The CLI refuses to overwrite an existing workspace. Reproduction can vary slightly across software/hardware and OR-Tools time-limited search. Use the packaged artifact checksums to reproduce the initial served state. For exact versions see `requirements-simulation*.txt` and `workspace_v2/reports/environment.json`.
+
+## Limitations / next step
+
+The network is a bounded static approximation, without complete access/turn restrictions or live congestion. Generated labels depend on simulator assumptions; models fitting those labels do not prove actual operational accuracy. The synthetic driver is a stochastic heuristic, not a human baseline. Real-company validation should use anonymized actual route, traffic, parcel, and completion data, an independent temporal holdout and comparisons against dispatch policies. Live traffic integration and operational constraints are future work.

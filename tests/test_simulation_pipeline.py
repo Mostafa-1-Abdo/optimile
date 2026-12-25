@@ -1,0 +1,63 @@
+"""Small synthetic fixtures verify feature/inference contracts without model downloads."""
+import json,tempfile,unittest
+from pathlib import Path
+import numpy as np
+
+try:
+    import joblib
+    import pandas as pd
+    from sklearn.dummy import DummyRegressor
+    from src.simulation.features import read_cases,tier1_features,tier2_features,TIER1_FEATURES,TIER2_FEATURES
+    from src.simulation.predictor import predict_route
+    from src.simulation.map_paths import route_lines
+    from src.simulation.generate import generate_dataset
+    from src.localization.schema import TravelMatrix
+    DEPS=True
+except ImportError:
+    DEPS=False
+
+@unittest.skipUnless(DEPS,'Optional V2 simulation training dependencies required')
+class V2PipelineTests(unittest.TestCase):
+    def test_feature_contract_inference_and_geometry(self):
+        coords=np.array([(30+i*.005,31+j*.005) for i in range(6) for j in range(6)])
+        edges=[(i,j) for i in range(len(coords)) for j in range(len(coords)) if 0<np.linalg.norm(coords[i]-coords[j])<.0051]
+        graph={'coords':coords,'rows':np.array([i for i,j in edges]),'cols':np.array([j for i,j in edges]),'base_seconds':np.full(len(edges),90.)}
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);dataset=root/'data'
+            generate_dataset(graph,dataset,routes=16,min_stops=3,max_stops=5,seed=4,osm_source='unit fixture')
+            _,cases=read_cases(dataset)
+            m,base,ref=next(c for c in cases if c[0].split=='test')
+            a,i,j=tier1_features(m,base);b=tier2_features(m)
+            self.assertEqual(list(a.columns),TIER1_FEATURES)
+            self.assertEqual(list(b.columns),TIER2_FEATURES)
+            self.assertEqual(len(a),len(m.node_ids)*(len(m.node_ids)-1))
+            self.assertEqual(len(b),len(m.stops))
+            self.assertNotIn('observed_service_seconds',b.columns)
+            with self.assertRaises(ValueError):tier1_features(m,ref)
+            art=root/'artifacts'
+            for name,features,x in [('tier1',TIER1_FEATURES,a),('tier2',TIER2_FEATURES,b)]:
+                dest=art/name;dest.mkdir(parents=True)
+                model=DummyRegressor(strategy='constant',constant=120).fit(x,np.full(len(x),120.))
+                joblib.dump({'model':model,'tier':name,'source_kind':'simulation','feature_cols':features,'model_name':'fixture'},dest/'best_model.joblib')
+            (art/'tier3').mkdir();(art/'tier3'/'best_strategy.json').write_text(json.dumps({'source_kind':'simulation','selected_method':'nearest_neighbor'}))
+            p=predict_route(m,base,art);self.assertEqual(p['status'],'feasible')
+            self.assertEqual(set(p['plan']['sequence']),set(m.node_ids))
+            self.assertEqual(len(p['plan']['sequence']),len(m.node_ids))
+            mat=TravelMatrix.from_dict(p['predicted_matrix'])
+            self.assertEqual(mat.source_kind,'model_prediction')
+            self.assertTrue(np.allclose(np.diag(mat.values),0))
+            geo=route_lines(graph,m,[('Vehicle 1',p['plan']['sequence'],'#23d5b4')])
+            self.assertEqual(len(geo['paths']),1);self.assertGreater(len(geo['paths'][0]['path']),1)
+
+    def test_local_frontend_and_missing_artifacts(self):
+        from fastapi.testclient import TestClient
+        from unittest.mock import patch
+        from src.serving.v2_api import app
+        with tempfile.TemporaryDirectory() as tmp,patch.dict('os.environ',{'OPTIMILE_V2_ARTIFACTS':tmp,'OPTIMILE_V2_DATA':tmp}):
+            c=TestClient(app)
+            self.assertEqual(c.get('/').status_code,200)
+            self.assertIn('OptiMile',c.get('/').text)
+            self.assertEqual(c.get('/static/v2/app.js').status_code,200)
+            self.assertFalse(c.get('/health').json()['ready'])
+            self.assertEqual(c.get('/api/v2/catalog').status_code,503)
+            self.assertEqual(c.post('/api/v2/plan',json={'route_id':'test'}).status_code,503)

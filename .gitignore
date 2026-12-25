@@ -246,3 +246,7 @@ mlruns/
 *.cbm
 *.npz
 *.zip
+# V2 local dataset, artifacts, experiment tracking and delivery bundle.
+/data_v2/
+/workspace_v2/
+/.venv-v2/
