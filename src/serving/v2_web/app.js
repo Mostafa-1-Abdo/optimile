@@ -66,6 +66,8 @@ q("baseline").onclick = () => {
   showBaseline = !showBaseline;
   q("baseline").setAttribute("aria-pressed", String(showBaseline));
   DispatchMap.setCompare(showBaseline);
+  if (showBaseline)
+    q("map-wrap").scrollIntoView({ behavior: "smooth", block: "center" });
 };
 const theme = q("theme");
 function setTheme(dark) {
@@ -75,9 +77,7 @@ function setTheme(dark) {
     "aria-label",
     dark ? "Switch to light mode" : "Switch to dark mode",
   );
-  q("brand-logo").src = dark
-    ? "/brand/logo-dark.webp"
-    : "/brand/logo-light.webp";
+  q("brand-logo").src = dark ? "/brand/logo-dark.png" : "/brand/logo-light.png";
   DispatchMap.themeChanged();
   requestAnimationFrame(() => DispatchMap.fit());
   try {
@@ -215,7 +215,9 @@ function scheduleMetrics(schedules, data) {
   costEstimate();
   if (!schedules.length) return;
   const all = schedules.flatMap((s) => s.stops || []);
-  const known = schedules.every((s) => Number.isFinite(s.completion_seconds));
+  const known =
+    schedules.length === data.routes.length &&
+    schedules.every((s) => Number.isFinite(s.completion_seconds));
   const peak = known
     ? Math.max(...schedules.map((s) => s.completion_seconds))
     : null;
@@ -223,9 +225,10 @@ function scheduleMetrics(schedules, data) {
     ? schedules.reduce((n, s) => n + s.completion_seconds, 0) / 3600
     : null;
   costEstimate();
-  const service = data.stops
-    .filter((p) => !p.depot)
-    .reduce((n, p) => n + (p.service_seconds || 0), 0);
+  const deliveryStops = data.stops.filter((p) => !p.depot);
+  const service = deliveryStops.every((p) => Number.isFinite(p.service_seconds))
+    ? deliveryStops.reduce((n, p) => n + p.service_seconds, 0)
+    : null;
   const waiting = all.every((p) => Number.isFinite(p.wait_seconds))
     ? all.reduce((n, p) => n + p.wait_seconds, 0)
     : null;
@@ -278,7 +281,7 @@ function renderPlan(data, animate = false) {
   estimatedDutyHours = null;
   costEstimate();
   if (data.status !== "feasible") {
-    setKPIs(["—", "—", "0", "0"]);
+    setKPIs(["—", "—", "—", "—", "0", "0"]);
     q("plan-description").textContent =
       p.reason ||
       "No feasible plan found. Try more capacity or disable hard windows.";
@@ -288,7 +291,7 @@ function renderPlan(data, animate = false) {
   const routes = data.routes,
     drive = p.total_drive_seconds ?? p.drive_seconds,
     assigned = routes.reduce((n, r) => n + r.sequence.length - 1, 0);
-  setKPIs([duration(drive), "—", num(assigned), num(routes.length)]);
+  setKPIs(["—", duration(drive), "—", "—", num(assigned), num(routes.length)]);
   let msg = "Dispatch optimized. ";
   if (data.synthetic_driver_drive_seconds > 0) {
     const saving =
@@ -364,13 +367,25 @@ function renderPlan(data, animate = false) {
       });
     }
   }
-  const complete =
+  const scheduleKnown =
     scheduled.length === routes.length &&
-    scheduled.every((sc) => Number.isFinite(sc.completion_seconds))
-      ? Math.max(...scheduled.map((sc) => sc.completion_seconds))
-      : null;
+    scheduled.every((sc) => Number.isFinite(sc.completion_seconds));
+  const complete = scheduleKnown
+    ? Math.max(...scheduled.map((sc) => sc.completion_seconds))
+    : null;
+  const totalDuration = scheduleKnown
+    ? scheduled.reduce((total, sc) => total + sc.completion_seconds, 0)
+    : null;
+  const deliveryStops = data.stops.filter((p) => !p.depot);
+  const totalService = deliveryStops.every((p) =>
+    Number.isFinite(p.service_seconds),
+  )
+    ? deliveryStops.reduce((total, p) => total + p.service_seconds, 0)
+    : null;
   setKPIs([
+    duration(totalDuration),
     duration(drive),
+    duration(totalService),
     clockETA(complete, data.departure_time),
     num(assigned),
     num(routes.length),
@@ -441,7 +456,7 @@ function discardPlan() {
   costEstimate();
   q("plan-description").textContent =
     "No current optimized dispatch. Run the planner to calculate a new route.";
-  setKPIs(["—", "—", "0", "0"]);
+  setKPIs(["—", "—", "—", "—", "0", "0"]);
   renderManifest();
 }
 function setDraftAction(action) {

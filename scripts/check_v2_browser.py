@@ -118,6 +118,9 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             )
             assert "animating" in page.evaluate("window.routeStates")
             assert page.locator(".unassigned-pin").count() == 0
+            assert page.locator("#metric-total").inner_text() != "—"
+            assert page.locator("#metric-service").inner_text() != "—"
+            assert page.locator("#metric-stops").inner_text() == "25"
             page.wait_for_selector(".local-map-label")
             assert page.locator("#map-wrap").get_attribute("data-mode") == "offline"
             assert page.locator(".local-map-label").count() > 5
@@ -136,7 +139,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
                 "/api/v2/metrics" in u or u.endswith("/api/v2/catalog")
                 for u in product_requests
             )
-            assert ":" in page.locator("#kpis strong").nth(1).inner_text()
+            assert ":" in page.locator("#metric-finish").inner_text()
             shot("01_named_offline.png")
             # Test online-provider interaction against one local mock image. This
             # checks the switching contract, not public-provider reachability.
@@ -153,6 +156,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             )
             assert page.locator("#map-wrap").get_attribute("data-mode") == "street"
             page.locator("#offline-map").click()
+            page.locator("#schedule-details summary").click()
             page.locator("#baseline").click()
             assert page.locator("#baseline").get_attribute("aria-pressed") == "true"
             page.locator("#stops-table tr").first.click()
@@ -191,6 +195,18 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
                 page.locator("#download").click()
             data = json.loads(Path(event.value.path()).read_text())
             assert "tier1_model" not in data and "tier2_model" not in data
+            def display_duration(seconds):
+                minutes = math.floor(seconds / 60 + 0.5)
+                return f"{minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"{minutes}m"
+            active_schedules = [
+                v.get("schedule") or v.get("diagnostic_schedule")
+                for v in data["plan"]["vehicle_routes"] if v["used"]
+            ]
+            total = sum(s["completion_seconds"] for s in active_schedules)
+            service = sum(s["service_seconds"] for s in data["stops"] if not s.get("depot"))
+            assert page.locator("#metric-total").inner_text() == display_duration(total)
+            assert page.locator("#metric-service").inner_text() == display_duration(service)
+            assert page.locator("#metric-drive").inner_text() == display_duration(data["plan"]["total_drive_seconds"])
             with page.expect_download() as event:
                 page.locator("#download-csv").click()
             assert "estimated_arrival" in Path(event.value.path()).read_text()
@@ -202,14 +218,18 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.wait_for_timeout(350)
             if screenshot_dir:
                 page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_dark.png"))
+            dark_box = page.locator("#map-wrap").bounding_box()
             page.locator("#theme").click()
             page.wait_for_timeout(400)
+            light_box = page.locator("#map-wrap").bounding_box()
+            assert abs(dark_box["width"] - light_box["width"]) < 2, (dark_box, light_box)
+            assert abs(dark_box["height"] - light_box["height"]) < 2, (dark_box, light_box)
             if screenshot_dir:
                 page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_light.png"))
             # The floating summary must not obscure attribution.
             dock = page.locator("#kpis").bounding_box()
             attribution = page.locator(".leaflet-control-attribution").bounding_box()
-            assert dock["y"] + dock["height"] <= attribution["y"], (dock, attribution)
+            assert dock["y"] >= attribution["y"] + attribution["height"], (dock, attribution)
             page.locator("#fullscreen").click()
             page.wait_for_function("document.getElementById('fullscreen').getAttribute('aria-pressed') === 'true'")
             assert page.locator("#map").bounding_box()["width"] > 1300
@@ -312,10 +332,10 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             solved()
             assert len(tiles) == before
             page.locator("#theme").click()
-            assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-light.webp"
+            assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-light.png"
             shot("05_light.png")
             page.locator("#theme").click()
-            assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-dark.webp"
+            assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-dark.png"
             shot("05_dark.png")
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(300)

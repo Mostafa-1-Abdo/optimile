@@ -597,11 +597,16 @@ def brand_logo():
     return FileResponse(ROOT / "assets" / "logo.gif", media_type="image/gif")
 
 
-@app.get("/brand/logo-{theme}.webp")
+@app.get("/brand/logo-{theme}.png")
 def static_brand_logo(theme: str):
     if theme not in {"light", "dark"}:
         raise HTTPException(404, "Unknown logo appearance.")
-    return FileResponse(ROOT / "assets" / f"logo-{theme}.webp", media_type="image/webp")
+    return FileResponse(ROOT / "assets" / f"logo-{theme}.png", media_type="image/png")
+
+
+@app.get("/brand/logo-{theme}.webp", include_in_schema=False)
+def legacy_static_brand_logo(theme: str):
+    return static_brand_logo(theme)
 
 
 @app.get("/research")

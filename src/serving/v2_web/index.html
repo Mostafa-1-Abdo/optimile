@@ -15,7 +15,7 @@
           ><img
             id="brand-logo"
             class="brand-logo"
-            src="/brand/logo-dark.webp"
+            src="/brand/logo-dark.png"
             alt="OptiMile"
             width="180"
             height="101"
@@ -252,16 +252,6 @@
                   </div>
                   <button
                     class="map-action"
-                    id="baseline"
-                    type="button"
-                    title="Compare with simulated driver"
-                    hidden
-                    disabled
-                  >
-                    Compare
-                  </button>
-                  <button
-                    class="map-action"
                     id="fit"
                     type="button"
                     aria-label="Fit route"
@@ -308,12 +298,34 @@
               hidden
               aria-label="Dispatch results"
             >
-              <article><small>Total drive</small><strong>—</strong></article>
-              <article>
-                <small>Expected finish</small><strong>—</strong>
+              <article
+                title="Sum of vehicle duty time, including driving, service and waiting"
+              >
+                <small>Total duration</small
+                ><strong id="metric-total">—</strong>
               </article>
-              <article><small>Stops</small><strong>—</strong></article>
-              <article><small>Vehicles</small><strong>—</strong></article>
+              <article>
+                <small>Total drive</small><strong id="metric-drive">—</strong>
+              </article>
+              <article>
+                <small>Total service</small
+                ><strong id="metric-service">—</strong>
+              </article>
+              <article title="Clock time when the last vehicle finishes">
+                <small>Expected finish</small
+                ><strong id="metric-finish">—</strong>
+              </article>
+              <article>
+                <small>Stops</small><strong id="metric-stops">—</strong>
+              </article>
+              <article>
+                <small>Vehicles</small><strong id="metric-vehicles">—</strong>
+              </article>
+            </section>
+            <div class="under-map">
+              <p id="map-data-scope">
+                Central Cairo · Simulation estimates · Static roads
+              </p>
               <button
                 id="manifest-link"
                 type="button"
@@ -322,11 +334,6 @@
               >
                 Delivery schedule <span aria-hidden="true">→</span>
               </button>
-            </section>
-            <div class="under-map">
-              <p id="map-data-scope">
-                Central Cairo · Simulation estimates · Static roads
-              </p>
             </div>
           </div>
         </div>
@@ -394,6 +401,17 @@
           <details id="schedule-details" class="advanced">
             <summary>Schedule breakdown</summary>
             <div id="operations-summary" class="operations-summary"></div>
+            <button
+              id="baseline"
+              type="button"
+              class="secondary"
+              aria-pressed="false"
+              hidden
+              disabled
+              title="Compare the optimized route against the simulated reference driver"
+            >
+              Compare simulated driver
+            </button>
           </details>
           <details id="cost-panel" class="cost-panel">
             <summary>Estimate operating time cost</summary>
