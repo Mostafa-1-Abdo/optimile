@@ -205,10 +205,17 @@ def csv_template():
         return Response(buf.getvalue(),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="optimile_cairo_sample_stops.csv"','X-Depot-Lat':str(manifest.depot.lat),'X-Depot-Lng':str(manifest.depot.lng),'X-Departure-Date':manifest.departure_date,'X-Departure-Time':manifest.departure_time})
     except (FileNotFoundError,StopIteration) as exc:raise HTTPException(503,'Local sample dataset missing.') from exc
 
+@app.get('/api/v2/basemap')
+def offline_basemap():
+    path=data_root()/'cairo_basemap.json.gz'
+    if not path.is_file():raise HTTPException(404,'Optional offline named basemap is unavailable.')
+    return FileResponse(path,media_type='application/json',headers={'Content-Encoding':'gzip','Cache-Control':'public, max-age=86400'})
+
 @app.get('/brand/logo.gif')
 def brand_logo():
     return FileResponse(ROOT/'assets'/'logo.gif',media_type='image/gif')
 
+@app.get('/research')
 @app.get('/')
 def home():
     return FileResponse(WEB/'index.html')

@@ -69,6 +69,10 @@ class V2PipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp,patch.dict('os.environ',{'OPTIMILE_V2_ARTIFACTS':tmp,'OPTIMILE_V2_DATA':tmp}):
             c=TestClient(app)
             self.assertEqual(c.get('/').status_code,200)
+            self.assertEqual(c.get('/research').status_code,200)
+            self.assertEqual(c.get('/static/v2/vendor/leaflet/leaflet.js').status_code,200)
+            self.assertEqual(c.get('/static/v2/map.js').status_code,200)
+            self.assertEqual(c.get('/api/v2/basemap').status_code,404)
             self.assertIn('OptiMile',c.get('/').text)
             self.assertEqual(c.get('/static/v2/app.js').status_code,200)
             self.assertFalse(c.get('/health').json()['ready'])
