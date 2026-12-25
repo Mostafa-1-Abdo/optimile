@@ -40,13 +40,13 @@ Fleet|الأسطول
 Decrease vehicle count|تقليل عدد المركبات
 Vehicle count|عدد المركبات
 Increase vehicle count|زيادة عدد المركبات
-Capacity & time windows|السعة والنوافذ الزمنية
+Vehicle capacity|سعة المركبة
 Capacity / vehicle (litres)|السعة لكل مركبة (لتر)
 Automatic|تلقائية
-Leave blank to estimate capacity from stop volumes.|اترك الحقل فارغًا لتقدير السعة من أحجام طرود التوصيل.
+Leave blank to estimate capacity automatically from parcel volumes.|اترك الحقل فارغًا لتقدير السعة تلقائيًا من أحجام الطرود.
 Different vehicle capacities|سعات مختلفة للمركبات
 Enforce delivery time windows|الالتزام بالنوافذ الزمنية للتوصيل
-Allow waiting; restrict service start|السماح بالانتظار وتقييد وقت بدء التسليم
+On: service must start within each window; waiting is allowed. Off: arrival estimates only.|عند التفعيل: يجب بدء التسليم داخل كل نافذة زمنية، ويُسمح بالانتظار. عند الإيقاف: تقديرات الوصول فقط.
 Optimize routes|تحسين المسارات
 Dispatch controls|أدوات إدارة التوصيل
 Simulation in progress|المحاكاة قيد التشغيل

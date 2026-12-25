@@ -209,7 +209,7 @@
                 </button>
               </div>
               <details id="fleet-options" class="advanced">
-                <summary>Capacity & time windows</summary>
+                <summary>Vehicle capacity</summary>
                 <label for="capacity">Capacity / vehicle (litres)</label
                 ><input
                   id="capacity"
@@ -220,7 +220,7 @@
                   step="any"
                 />
                 <div class="field-hint">
-                  Leave blank to estimate capacity from stop volumes.
+                  Leave blank to estimate capacity automatically from parcel volumes.
                 </div>
                 <label id="individual-toggle" class="toggle" hidden
                   ><input id="individual" type="checkbox" /><span
@@ -228,14 +228,14 @@
                   ></label
                 >
                 <div id="individual-fields" hidden></div>
-                <label class="toggle"
-                  ><input id="windows" type="checkbox" /><span
-                    >Enforce delivery time windows<small
-                      >Allow waiting; restrict service start</small
-                    ></span
-                  ></label
-                >
               </details>
+              <label class="toggle delivery-window-option">
+                <input id="windows" type="checkbox" />
+                <span>
+                  Enforce delivery time windows
+                  <small>On: service must start within each window; waiting is allowed. Off: arrival estimates only.</small>
+                </span>
+              </label>
               <button id="run" class="primary" type="submit" disabled>
                 Optimize routes <span aria-hidden="true">→</span>
               </button>

@@ -393,9 +393,12 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.locator('#save-form button[type="submit"]').click()
             assert page.locator("#saved-results .saved-card").count() == 1
             page.reload(wait_until="domcontentloaded")
+            # PWA restores the latest optimized plan rather than opening an
+            # empty preview. Deliberately saved plans are still independent.
             page.wait_for_function(
-                "document.getElementById('map-wrap').dataset.routeState === 'preview'"
+                "document.getElementById('map-wrap').dataset.routeState === 'complete'"
             )
+            assert page.locator("#stops-table tr").count() == 3
             page.locator("#saved-link").click()
             assert page.locator("#saved-results .saved-card").count() == 1
             before = len(tiles)
