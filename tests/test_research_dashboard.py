@@ -34,6 +34,15 @@ class ResearchDashboardTests(unittest.TestCase):
         self.assertFalse(self.app.exception)
         self.assertIn('Scenario value',self.metrics())
 
+    def test_playground_capacity_change_detects_unassignable_wave(self):
+        self.app.radio[0].set_value('Fleet playground demo').run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.metrics()['Assigned stops'],'9')
+        self.assertEqual(self.metrics()['Vehicles used'],'3')
+        self.app.number_input[0].set_value(1.0).run()
+        self.assertFalse(self.app.exception)
+        self.assertEqual(self.app.session_state['fleet_result']['results']['ortools']['status'],'no_solution_found')
+
     def test_invalid_vehicle_data_rejected(self):
         from src.serving.research_dashboard import validate_vehicles
         for data in ([],{'vehicle_id':'v','capacity_cm3':5},[{'vehicle_id':'v','capacity_cm3':0}],

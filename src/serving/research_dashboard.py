@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -19,7 +20,7 @@ from src.localization.audit import audit_manifests
 from src.localization.bulk import iter_bulk_csv
 from src.localization.depots import load_depots
 from src.localization.road_network import build_osrm_matrix
-from src.localization.schema import RouteManifest, TravelMatrix, finite, identifier
+from src.localization.schema import Depot, Stop, RouteManifest, TravelMatrix, finite, identifier
 from src.routing.benchmark import benchmark_route
 from src.routing.fleet_benchmark import compare_fleet
 from src.routing.impact import estimate_impact
@@ -45,6 +46,19 @@ def digest(*values):
 
 
 def load_demo(which):
+    if which == 'Fleet playground demo':
+        # Deliberately fictional coordinates/costs. This is a visual workflow
+        # demonstration, not an Egyptian road network or a company dataset.
+        locations=[(-.018,-.014),(-.020,-.021),(-.012,-.023),(.016,-.014),(.021,-.018),(.015,-.024),(.002,.021),(-.006,.023),(.008,.018)]
+        depot=Depot('DEMO',0,0,'fictional playground','D')
+        stops=tuple(Stop(f'P{i+1:02d}',lat,lng,packages=2,volume_cm3=80000,max_pkg_volume_cm3=40000,
+                         planned_service_seconds=180+30*(i%3),has_time_window=True,
+                         tw_start_h=0.1*(i%3),tw_end_h=1.5+0.25*(i%3)) for i,(lat,lng) in enumerate(locations))
+        manifest=RouteManifest('fictional-playground',depot,stops,'fixture','Fictional UI playground; no road or delivery records')
+        coords=[(0,0),*locations]
+        values=[[0 if i==j else 60+18000*math.hypot(a[0]-b[0],a[1]-b[1])+10*((i+2*j)%4) for j,b in enumerate(coords)] for i,a in enumerate(coords)]
+        matrix=TravelMatrix(manifest.node_ids,values,'fixture','Artificial geometry-based test costs; not OSRM or measured')
+        return manifest,matrix,[{'vehicle_id':'Van 01','capacity_cm3':350000},{'vehicle_id':'Van 02','capacity_cm3':300000},{'vehicle_id':'Van 03','capacity_cm3':280000}]
     if which == 'Fleet demo':
         folder = FIXTURES / 'fleet_fixture'
         return (RouteManifest.from_dict(read_json(folder/'manifest.json')),
@@ -125,6 +139,16 @@ def schedule_table(schedule):
                      'Service (min)':None if row['service_seconds'] is None else row['service_seconds']/60,
                      'Late (min)':None if row['lateness_seconds'] is None else row['lateness_seconds']/60,
                      'Window':row['window_status'],'Service source':row['service_source']})
+    known=[]
+    for row in schedule['stops']:
+        if all(row[k] is not None for k in ('arrival_seconds','service_start_seconds','departure_seconds')):
+            for phase,start,end in [('Waiting',row['arrival_seconds'],row['service_start_seconds']),('Service',row['service_start_seconds'],row['departure_seconds'])]:
+                if end>start: known.append({'Stop':row['stop_id'],'Phase':phase,'Start (min)':start/60,'End (min)':end/60})
+    if known:
+        st.altair_chart(alt.Chart(pd.DataFrame(known)).mark_bar(size=16,cornerRadiusEnd=4).encode(
+            x=alt.X('Start (min):Q',title='Minutes from departure'),x2='End (min):Q',
+            y=alt.Y('Stop:N',sort=[r['stop_id'] for r in schedule['stops']]),color=alt.Color('Phase:N',scale=alt.Scale(domain=['Waiting','Service'],range=['#f7b955','#16c4b2'])),
+            tooltip=['Stop:N','Phase:N','Start (min):Q','End (min):Q']).properties(height=max(125,min(280,len(schedule['stops'])*26))),width='stretch')
     st.dataframe(pd.DataFrame(data),hide_index=True,width='stretch')
     st.caption('Times are relative to route departure. Unknowns remain blank; no hard deadline is inferred.')
 
@@ -147,7 +171,9 @@ def main():
     st.markdown('<div class="om-hero"><div class="om-kicker">OPTIMILE / V2 / RESEARCH</div><div class="om-title">Route Intelligence Lab</div><div class="om-sub">Plan · Optimize · Compare &nbsp; | &nbsp; Local, artifact-free routing experiments</div></div>',unsafe_allow_html=True)
     with st.sidebar:
         st.subheader('Scenario setup')
-        source=st.radio('Data source',['Fleet demo','Single route demo','Upload normalized JSON','Import grouped CSV'])
+        source=st.radio('Data source',['Fleet demo','Fleet playground demo','Single route demo','Upload normalized JSON','Import grouped CSV'])
+        with st.expander('Start here | شرح سريع',expanded=True):
+            st.markdown('**1. Fleet demo**\n\nجرب توزيع العملاء على العربيات.\n\n**2. Single route**\n\nقارن ترتيب التوصيل وأوقات الوصول.\n\n**3. Data readiness**\n\nشوف البيانات المتوفرة والناقصة.')
         manifest=matrix=vehicles=reference=None
         try:
             if source.endswith('demo'):
@@ -188,6 +214,10 @@ def main():
             if manifest is not None and matrix is not None: matrix=matrix.aligned(manifest.node_ids)
             override=st.file_uploader('Optional fleet capacity JSON',type='json',key='vehicles')
             if override: vehicles=validate_vehicles(upload_json(override))
+            elif source.startswith('Fleet') and vehicles:
+                with st.expander('Edit vehicle capacities',expanded=False):
+                    st.caption('Change the sample vehicle loading capacity in cm³. Re-run to see whether routes change.')
+                    vehicles=[{**v,'capacity_cm3':st.number_input(v['vehicle_id']+' capacity (cm³)',min_value=1.0,value=float(v['capacity_cm3']),step=10.0,key=f'capacity_{source}_{i}')} for i,v in enumerate(vehicles)]
             reference_file=st.file_uploader("Optional reference matrix JSON",type="json",key="reference")
             if reference_file: reference=TravelMatrix.from_dict(upload_json(reference_file))
             if reference is not None and manifest is not None: reference=reference.aligned(manifest.node_ids)
@@ -197,7 +227,7 @@ def main():
     if manifest is None or matrix is None:
         st.info('Choose a demo, or upload a valid manifest and matrix to start. See docs/v2-quickstart.md for the schemas.');return
     if source.endswith('demo') or manifest.source_kind=='fixture' or matrix.source_kind=='fixture':
-        st.warning('Handcrafted test data only. These are not Egyptian delivery records or measured savings.')
+        st.warning('DEMO MODE · Fictional test data; not Egyptian delivery records or measured savings.')
     else:
         st.info('Local experimental results. Matrix source: '+matrix.source_kind+'. Verify provenance before treating any result as real-world evidence.')
     key=digest(manifest.to_dict(),matrix.to_dict(),vehicles,None if reference is None else reference.to_dict())
@@ -247,13 +277,14 @@ def main():
             else: st.warning(wr['reason'])
     with fleet:
         st.subheader('Multi-vehicle dispatch')
+        st.markdown('**1. Set capacities → 2. Optimize → 3. Inspect each vehicle.**')
         st.caption('Same depot, open routes, heterogeneous parcel-volume capacity. Static travel times; no depot return or live traffic.')
         if vehicles is None: st.info('Upload a fleet JSON from the sidebar, or choose the Fleet demo.')
         else:
             st.dataframe(pd.DataFrame(vehicles),hide_index=True,width='stretch')
             cap_only=st.checkbox('Capacity-only comparison (explicitly ignore delivery windows)',value=False)
             run=st.button('Optimize & compare fleet',type='primary',key='fleet_run')
-            if run or (source=='Fleet demo' and 'fleet_result' not in st.session_state):
+            if run or (source.startswith('Fleet') and 'fleet_result' not in st.session_state):
                 try:
                     with st.spinner('Assigning stops and checking constraints…'):
                         st.session_state['fleet_result']=compare_fleet(manifest,matrix,vehicles,capacity_only=cap_only,time_limit_seconds=1)
@@ -267,6 +298,10 @@ def main():
                     route_chart(manifest,[(r['vehicle_id'],r['sequence']) for r in solver['vehicle_routes'] if r['used']],'Optimized fleet allocation')
                     table=[{'Vehicle':r['vehicle_id'],'Stops':r['delivery_stops'],'Drive (s)':r['drive_seconds'],'Load (cm³)':r['volume_cm3'],'Capacity (cm³)':r['capacity_cm3'],'Utilization (%)':r['capacity_utilization_pct'],'Order':' → '.join(r['sequence'])} for r in solver['vehicle_routes']]
                     st.dataframe(pd.DataFrame(table),hide_index=True,width='stretch')
+                    st.subheader('Capacity utilization')
+                    capacity_rows=[{'Vehicle':r['vehicle_id'],'Utilization (%)':r['capacity_utilization_pct']} for r in solver['vehicle_routes']]
+                    utilization=alt.Chart(pd.DataFrame(capacity_rows)).mark_bar(cornerRadiusEnd=5).encode(x=alt.X('Utilization (%):Q',scale=alt.Scale(domain=[0,100])),y='Vehicle:N',color=alt.Color('Vehicle:N',scale=alt.Scale(range=PALETTE),legend=None),tooltip=['Vehicle:N','Utilization (%):Q'])
+                    st.altair_chart(utilization.properties(height=max(100,min(300,len(capacity_rows)*36))),width='stretch')
                     selected=st.selectbox('Inspect vehicle schedule',[r['vehicle_id'] for r in solver['vehicle_routes']]); selected_route=next(r for r in solver['vehicle_routes'] if r['vehicle_id']==selected)
                     if selected_route['schedule']: schedule_table(selected_route['schedule'])
                 else: st.warning(solver['reason'])
