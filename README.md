@@ -10,10 +10,10 @@
 
   Plan delivery routes, allocate vehicles, model departure-to-stop timing, and inspect the resulting dispatch on an interactive street map.
 
-  [User setup](docs/v2-simulation.md) · [Research & real-data intake](docs/v2-research.md) · [V1 reference release](https://github.com/Mostafa-1-Abdo/optimile/tree/main)
+  [Live demo](https://optimile-v2-production.up.railway.app/) · [User setup](docs/v2-simulation.md) · [Research & real-data intake](docs/v2-research.md) · [V1 reference release](https://github.com/Mostafa-1-Abdo/optimile/tree/main)
 </div>
 
-> **Scope:** V2 is a local, simulation-trained pilot built on public Cairo road geometry. It is not validated on actual Egyptian courier operations. V1's original code and deployed demo remain unchanged.
+> **Scope:** V2 is a simulation-trained pilot, available locally and as a hosted demo, built on public Cairo road geometry. Use fictional stops on the public demo; it may sleep when idle and sampled live traffic covers only part of the network. It is not validated on actual Egyptian courier operations. V1's original code and deployed demo remain unchanged.
 
 ## Get running
 

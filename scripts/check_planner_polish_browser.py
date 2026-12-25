@@ -23,7 +23,8 @@ def check(chromium_path=None, port=8781, screenshot_dir=None):
         server = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "src.serving.v2_api:app",
              "--host", "127.0.0.1", "--port", str(port)], cwd=ROOT,
-            env={**os.environ, "OPTIMILE_TOMTOM_KEY": ""},
+            env={**os.environ, "OPTIMILE_TOMTOM_KEY": "", "OPTIMILE_PUBLIC_DEMO": "0",
+                 "OPTIMILE_PUBLIC_LIVE_TRAFFIC": "0", "OPTIMILE_TRAFFIC_BUDGET_PATH": ""},
             stdout=log, stderr=subprocess.STDOUT)
         try:
             for _ in range(120):

@@ -38,6 +38,7 @@ class DemoBundleTests(unittest.TestCase):
         from src.serving.v2_api import app, LIVE_TRAFFIC_CACHE
         with tempfile.TemporaryDirectory() as tmp, patch.dict(
             "os.environ", {"OPTIMILE_PUBLIC_DEMO": "1", "OPTIMILE_TOMTOM_KEY": "fake",
+                           "OPTIMILE_PUBLIC_LIVE_TRAFFIC": "0", "OPTIMILE_TRAFFIC_BUDGET_PATH": "",
                            "OPTIMILE_V2_DATA": tmp, "OPTIMILE_V2_ARTIFACTS": tmp}
         ):
             self.assertFalse(LIVE_TRAFFIC_CACHE.available())

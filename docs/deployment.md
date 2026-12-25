@@ -3,12 +3,15 @@
 The same V2 FastAPI server serves the HTML/JavaScript UI and route APIs. No
 separate frontend host, DNS domain, Streamlit, GPU, or PyTorch is required.
 
-## Free-tier demo on Render
+## Docker-hosted demo
 
-Use the V2 branch, not the original DEPI main branch. Choose a **Free** Docker
-Web Service or the provided `render.yaml` Blueprint. If the host requires
-payment verification or a paid plan, do not continue without the owner's
-approval. Free instances may sleep and a cold start can take time.
+[Current public demo on Railway](https://optimile-v2-production.up.railway.app/).
+
+Use the V2 branch, not the original DEPI main branch. The same Docker image
+can be hosted on Railway or another compatible service; Render's optional
+`render.yaml` Blueprint remains available. If the host requires payment
+verification or a paid plan, do not continue without the owner's approval.
+Idle instances may sleep and a cold start can take time.
 
 The hosted demo uses only the checksum-pinned original V2 synthetic runtime
 bundle. During build, the downloader selects the road graph, offline basemap,

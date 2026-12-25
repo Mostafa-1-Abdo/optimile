@@ -13,6 +13,7 @@ import csv
 import io
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -43,6 +44,8 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             str(port),
         ],
         cwd=ROOT,
+        env={**os.environ, "OPTIMILE_TOMTOM_KEY": "", "OPTIMILE_PUBLIC_DEMO": "0",
+             "OPTIMILE_PUBLIC_LIVE_TRAFFIC": "0", "OPTIMILE_TRAFFIC_BUDGET_PATH": ""},
         stdout=log,
         stderr=subprocess.STDOUT,
     )
@@ -220,11 +223,11 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             shot("02_multi_routes_in_progress.png")
             page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'complete'")
             assert page.locator("#replay-routes").is_visible()
-            # Route actions are real, sufficiently large buttons in both themes.
+            # Compact desktop route actions; touch devices retain 44px targets.
             for selector in ("#reset-routes", "#replay-routes"):
-                assert page.locator(selector).bounding_box()["height"] >= 36
+                assert page.locator(selector).bounding_box()["height"] >= 32
                 assert page.locator(selector).evaluate(
-                    "(b) => parseFloat(getComputedStyle(b).fontSize) >= 14 && "
+                    "(b) => parseFloat(getComputedStyle(b).fontSize) >= 13 && "
                     "parseFloat(getComputedStyle(b).borderTopWidth) >= 1"
                 )
             # An intentional replay is available even with reduced motion selected.

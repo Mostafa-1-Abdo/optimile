@@ -46,7 +46,9 @@ def check(chromium_path=None, port=8777, screenshot_dir=None):
     with tempfile.TemporaryFile() as log:
         server=subprocess.Popen([sys.executable,"-c",MOCK_SERVER,str(port)],cwd=ROOT,
                                 stdout=log, stderr=subprocess.STDOUT,
-                                env={**os.environ,"OPTIMILE_TOMTOM_KEY":"FAKE-MOCKED-NOT-A-KEY"})
+                                env={**os.environ,"OPTIMILE_TOMTOM_KEY":"FAKE-MOCKED-NOT-A-KEY",
+                                     "OPTIMILE_PUBLIC_DEMO":"0","OPTIMILE_PUBLIC_LIVE_TRAFFIC":"0",
+                                     "OPTIMILE_TRAFFIC_BUDGET_PATH":""})
         try:
             for _ in range(100):
                 try: urlopen(address+"/health", timeout=1).close(); break

@@ -7,6 +7,7 @@ No account, API key, model retraining or paid service is needed.
 from __future__ import annotations
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import socket
 import subprocess
@@ -18,13 +19,22 @@ import webbrowser
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / ".venv-v2"
-REQUIRED = (
-    "data_v2/raw/egypt_sim_pilot/metadata.json",
-    "data_v2/raw/cairo_osm_road_graph_odbl.npz",
-    "workspace_v2/artifacts/tier1/best_model.joblib",
-    "workspace_v2/artifacts/tier2/best_model.joblib",
-    "workspace_v2/artifacts/tier3/best_strategy.json",
-)
+def runtime_paths():
+    """Resolve paths just as the server launched from ROOT will."""
+    data = ROOT / os.environ.get("OPTIMILE_V2_DATA", "data_v2/raw")
+    artifacts = ROOT / os.environ.get("OPTIMILE_V2_ARTIFACTS", "workspace_v2/artifacts")
+    return data, artifacts
+
+
+def runtime_requirements(data, artifacts):
+    return (
+        data / "egypt_sim_pilot/metadata.json",
+        data / "egypt_sim_pilot/road_reference_cases.json",
+        data / "cairo_osm_road_graph_odbl.npz",
+        artifacts / "tier1/best_model.joblib",
+        artifacts / "tier2/best_model.joblib",
+        artifacts / "tier3/best_strategy.json",
+    )
 
 
 def fingerprint(files):
@@ -74,15 +84,16 @@ def ensure_environment(full=False):
 
 
 def run(port=8000, full=False, install_only=False, no_browser=False):
-    missing = [p for p in REQUIRED if not (ROOT / p).is_file()]
+    data, artifacts = runtime_paths()
+    missing = [p for p in runtime_requirements(data, artifacts) if not p.is_file()]
     if missing and not install_only:
         print("Extract OptiMile_V2_Local_Bundle.zip into the repository root. Missing:")
         for p in missing:
-            print("  " + p)
+            print("  " + str(p))
         return 2
-    if not (ROOT / "data_v2/raw/cairo_basemap.json.gz").is_file() and not install_only:
+    if not (data / "cairo_basemap.json.gz").is_file() and not install_only:
         print(
-            "Note: the optional labelled offline map is missing. Add cairo_basemap.json.gz to data_v2/raw/ or extract the updated bundle."
+            f"Note: the optional labelled offline map is missing. Add cairo_basemap.json.gz to {data} or extract the updated bundle."
         )
     python = ensure_environment(full)
     if install_only:
@@ -115,7 +126,7 @@ def run(port=8000, full=False, install_only=False, no_browser=False):
             if proc.poll() is not None:
                 return proc.returncode or 1
             try:
-                with urlopen(address + "/health", timeout=0.5) as response:
+                with urlopen(address + "/ready", timeout=0.5) as response:
                     if response.status == 200:
                         ready = True
                         break

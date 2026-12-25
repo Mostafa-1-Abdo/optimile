@@ -74,6 +74,7 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 page.wait_for_function("OfflineDispatch.ready && !!navigator.serviceWorker.controller", timeout=90000)
                 assert page.evaluate("async()=>Boolean(await caches.match('/') && await caches.match('/api/v2/basemap'))")
                 assert page.locator("#saved-count").is_visible()
+                assert page.locator("#offline-retry").is_hidden()
                 assert page.locator("#install-app").is_visible()
                 page.locator("#install-app").click()
                 assert "Add to Home Screen" in page.locator("#install-dialog").inner_text()
@@ -121,6 +122,7 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 page.wait_for_function("!document.querySelector('#dynamic-controls').hidden", timeout=60000)
                 assert page.locator("html").get_attribute("lang") == "ar"
                 assert page.evaluate("OfflineDispatch.get().queue.length") == 2
+                assert page.locator("#offline-retry").is_visible() and page.locator("#offline-retry").is_disabled()
                 assert page.evaluate("OfflineDispatch.projected().completed") == local["completed"]
                 page.locator("#dynamic-vehicle").select_option("Vehicle 1")
                 page.locator("#dynamic-complete").click()
@@ -144,6 +146,7 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                     raise AssertionError("Dispatch unexpectedly survived in server memory.")
                 context.set_offline(False)
                 page.wait_for_function("OfflineDispatch.get().queue.length===0", timeout=90000)
+                assert page.locator("#offline-retry").is_hidden()
                 synced = get(endpoint)
                 for field in ("completed", "revision", "routes", "map", "history"):
                     assert synced[field] == local[field], field

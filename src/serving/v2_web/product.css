@@ -1731,7 +1731,10 @@ body.map-expanded {
 .offline-status { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px;
   justify-content:space-between; padding:10px 0; margin-bottom:10px; color:var(--muted);
   border-bottom:1px solid var(--line); font-size:12px; }
-.offline-status > div:first-child { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.offline-status > div:first-child { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:4px 8px; flex:1 1 230px; }
+#offline-count { grid-column:2; }
+#offline-count:empty { display:none; }
+.offline-status .connection-dot { margin-top:.35em; }
 .connection-dot { width:8px; height:8px; border-radius:50%; background:#24986d; flex:none; }
 .offline-status[data-connection="offline"] .connection-dot,
 .offline-status[data-connection="pending"] .connection-dot { background:#df8a23; }

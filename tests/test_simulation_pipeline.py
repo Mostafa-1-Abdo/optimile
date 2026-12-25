@@ -151,6 +151,8 @@ class V2PipelineTests(unittest.TestCase):
                     {
                         "OPTIMILE_V2_ARTIFACTS": str(art),
                         "OPTIMILE_V2_DATA": str(dataset.parent),
+                        "OPTIMILE_TOMTOM_KEY": "", "OPTIMILE_PUBLIC_DEMO": "0",
+                        "OPTIMILE_PUBLIC_LIVE_TRAFFIC": "0", "OPTIMILE_TRAFFIC_BUDGET_PATH": "",
                     },
                 ):
                     client = TestClient(app)

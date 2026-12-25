@@ -70,7 +70,7 @@
       <aside id="offline-status" class="offline-status" data-connection="online" aria-label="Connection and device storage">
         <div><span class="connection-dot" aria-hidden="true"></span>
           <span id="offline-message" role="status">Online · preparing offline map…</span>
-          <small id="offline-count"></small></div>
+          <small id="offline-count" aria-live="polite"></small></div>
         <div class="offline-actions">
           <button id="install-app" type="button" class="secondary" aria-haspopup="dialog">Install app</button>
           <button id="offline-retry" type="button" class="secondary" hidden>Retry synchronization</button>
@@ -793,18 +793,7 @@
         <p class="fine">On iPhone or iPad: open OptiMile in Safari, tap Share, choose Add to Home Screen, then tap Add. On Android or desktop, use the browser's Install app or Add to Home Screen option if available.</p>
         <p class="fine">Open the app online first, optimize and start a dispatch to save it on this device. Wait until the offline map is ready. You can install the app from your browser or add it to your home screen. While offline, view your saved route and complete the next stops. New optimization, added or cancelled orders and live traffic need a connection. Completed stops synchronize in order when you reconnect. If synchronization cannot be recovered, export your saved progress before returning to the planner. Device storage may be cleared by the browser; save only fictional demo stops on a device you trust.</p>
         <p class="fine">
-          This local pilot uses simulated delivery data and static road
-          estimates. Street tiles require internet and show road names, not live
-          congestion. Browse anywhere with Street; the outlined central Cairo
-          area is the supported routing region. The Offline layer shows only
-          bundled Cairo streets and sends no viewport requests. CSV records
-          remain local; Street requests map tiles for the visible viewport.
-          Reset routes keeps your selected stops and fleet settings. Start
-          dispatch opens a checkpoint-based simulation. Complete stops, add or
-          cancel orders and simulate congestion to replan the remaining
-          deliveries. Optional live traffic uses sparse road probes only when
-          explicitly refreshed. No actual driver tracking or field validation is
-          implied.
+          This pilot uses simulated delivery data and static road estimates with optional sampled live traffic. Street tiles require internet and show road names, not live congestion. Browse anywhere with Street; the outlined central Cairo area is the supported routing region. The Offline layer shows bundled Cairo streets without viewport requests. CSV inputs are sent to the selected server for planning; saved plans and offline progress stay on this device. Use fictional stops in the public demo. Reset routes keeps your selected stops and fleet settings. Start dispatch opens a checkpoint-based simulation. Complete stops, add or cancel orders and replan remaining deliveries. Optional live traffic refreshes automatically when configured and online, with partial coverage. No actual driver tracking or field validation is implied.
         </p>
       </section>
     </main>

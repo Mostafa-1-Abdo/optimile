@@ -5,7 +5,7 @@
 "use strict";
 window.OfflineDispatch = (() => {
   let record = null, loaded = false, dbPromise = null, chain = Promise.resolve();
-  let reachable = navigator.onLine, shellReady = false, updateAvailable = false;
+  let reachable = navigator.onLine, shellReady = false, shellUnavailable = false, updateAvailable = false;
   const version = 1, key = "dispatch", dbName = "optimile-offline-v1";
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const q = (id) => document.getElementById(id);
@@ -205,27 +205,35 @@ window.OfflineDispatch = (() => {
       : state === "blocked" ? "Synchronization needs attention. Local progress is preserved."
       : state === "pending" ? "Connecting · saved deliveries are waiting to synchronize."
       : shellReady ? "Online · offline map ready on this device."
+      : shellUnavailable ? "Online · offline map unavailable on this device."
       : "Online · preparing offline map…";
     q("offline-message").textContent = updateAvailable && state === "online"
       ? "New app version ready. Reopen the app when convenient." : label;
     q("offline-count").textContent = count ? count + " unsynced completions" : "";
     q("offline-export").hidden = !active;
-    q("offline-retry").hidden = !active && online();
+    q("offline-retry").hidden = online() && !syncBlocked && !count;
     q("offline-retry").disabled = !navigator.onLine;
     q("street-map").disabled = !online();
     if (!online()) window.DispatchMap?.useOffline();
   }
   async function prepareShell() {
-    if (!("serviceWorker" in navigator) || !("caches" in window)) return;
+    if (!("serviceWorker" in navigator) || !("caches" in window)) {
+      shellUnavailable = true; updateStatus(); return;
+    }
     try {
-      await navigator.serviceWorker.register("/sw.js");
+      const candidate = await navigator.serviceWorker.register("/sw.js");
+      candidate.installing?.addEventListener("statechange", event => {
+        if (event.target.state === "redundant" && !shellReady) {
+          shellUnavailable = true; updateStatus();
+        }
+      });
       const registration = await navigator.serviceWorker.ready;
       // The worker precaches this named local map; OSM street tiles are never copied.
       shellReady = Boolean(await caches.match("/api/v2/basemap") && await caches.match("/"));
       if (!shellReady && navigator.onLine) {
         registration.active?.postMessage({ kind: "prepare-offline" });
       }
-    } catch { /* normal online experience remains available */ }
+    } catch { shellUnavailable = !shellReady; /* normal online experience remains available */ }
     updateStatus();
   }
   let hadController = Boolean(navigator.serviceWorker?.controller);
@@ -237,6 +245,7 @@ window.OfflineDispatch = (() => {
   navigator.serviceWorker?.addEventListener("message", (event) => {
     if (event.data?.kind === "offline-prepared") {
       shellReady = Boolean(event.data.ready);
+      shellUnavailable = !shellReady;
       updateStatus();
     }
   });
