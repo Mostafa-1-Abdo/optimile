@@ -1744,3 +1744,49 @@ body.map-expanded {
 .offline-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .offline-actions button { min-height:32px; padding:5px 10px; font-size:12px; }
 @media(max-width:640px) { .offline-status { gap:8px; } .offline-status small { font-size:11px; } }
+
+/* Foreground GPS card is part of the map panel, including fullscreen. */
+.gps-card {
+  padding: 11px 13px;
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.gps-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.gps-heading strong { font-size:14px; }
+.gps-heading p { color:var(--muted); font-size:12px; margin:3px 0 0; }
+.gps-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.gps-actions button { min-height:36px; font-size:12px; padding:7px 10px; }
+#gps-toggle[aria-pressed="true"], #gps-follow[aria-pressed="true"] {
+  background:var(--accent-soft); color:var(--accent-ink); border-color:var(--accent);
+}
+.gps-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:8px; margin-block-start:10px; }
+.gps-metrics > div { min-width:0; }
+.gps-metrics small { display:block; color:var(--muted); font-size:11px; line-height:1.25; }
+.gps-metrics strong { display:block; font-size:15px; margin-block-start:3px; overflow-wrap:anywhere; }
+.gps-hint { font-size:11px; color:var(--muted); margin:8px 0 0; line-height:1.4; }
+.gps-card[data-state="offroute"] #gps-state,
+.gps-card[data-state="denied"] #gps-state,
+.gps-card[data-state="inaccurate"] #gps-state,
+.gps-card[data-state="stale"] #gps-state { color:var(--danger); }
+.gps-position-dot { width:20px; height:20px; margin:2px; border-radius:50%; border:3px solid white; background:#167df2; box-shadow:0 0 0 2px #167df266,0 2px 5px #0005; }
+.gps-stale .gps-position-dot { background:#777; box-shadow:0 0 0 2px #7775; }
+@media(max-width:580px) {
+  .gps-card { padding:9px; }
+  .gps-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+  .gps-metrics strong { font-size:13px; }
+}
+@media(max-height:560px) {
+  .map-panel:fullscreen .gps-hint,.map-panel.expanded-map .gps-hint { display:none; }
+}
+
+.map-panel.has-gps:not(.expanded-map):not(:fullscreen) { height:auto; }
+.map-panel.has-gps:not(.expanded-map):not(:fullscreen) #map-wrap {
+  flex:0 0 auto;
+  height:clamp(320px,calc(100svh - 234px),760px);
+}
+@media(max-width:760px) {
+  .map-panel.has-gps:not(.expanded-map):not(:fullscreen) #map-wrap { height:350px; }
+}
+@media(pointer:coarse) { .gps-actions button { min-height:42px; } }

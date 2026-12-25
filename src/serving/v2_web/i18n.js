@@ -51,7 +51,32 @@ Off: arrival estimates only.|غير مفعّل: تقديرات الوصول فق
 Optimize routes|تحسين المسارات
 Dispatch controls|أدوات إدارة التوصيل
 Simulation in progress|المحاكاة قيد التشغيل
-Advance a vehicle to its next stop, then replan from its latest checkpoint. No GPS tracking.|انقل المركبة إلى نقطة التوصيل التالية، ثم أعد التخطيط من آخر نقطة وصلت إليها. لا يوجد تتبع GPS.
+Confirm each delivery manually. Optional GPS follows the selected vehicle on this device.|أكد كل عملية توصيل يدويًا. يتيح لك GPS الاختياري تتبّع المركبة المحددة على هذا الجهاز.
+GPS navigation|ملاحة GPS
+Start a dispatch, select your vehicle, then press Start GPS and allow location access. The map follows your phone and trims the active road leg as you move. Confirm each delivery manually. If you leave the route, return to it before continuing; the preview does not reroute from your GPS position. Keep the app visible and use it safely.|ابدأ عملية التوصيل واختر المركبة ثم اضغط تشغيل GPS واسمح بالوصول للموقع. تتبع الخريطة هاتفك وتختصر الجزء الحالي من المسار أثناء الحركة. أكد كل عملية توصيل يدويًا. إذا خرجت من المسار، عُد إليه قبل المتابعة؛ لا تعيد هذه الميزة التخطيط انطلاقًا من موقع GPS. أبق التطبيق ظاهرًا واستخدمه بأمان.
+GPS is off. Enable it to follow this vehicle.|الملاحة متوقفة. فعّلها لمتابعة هذه المركبة.
+Start GPS|تشغيل GPS
+Stop GPS|إيقاف GPS
+Following position|متابعة الموقع
+Center on position|الانتقال إلى موقعي
+Waiting for a fresh GPS position…|في انتظار تحديث موقع GPS…
+On route · estimated progress|على المسار · تقدم تقديري
+Off route · progress held. Return to the marked route.|خارج المسار · تم تثبيت التقدم. عُد إلى المسار المحدد.
+GPS accuracy is too low · progress held.|دقة الموقع منخفضة · تم تثبيت التقدم.
+GPS signal is stale · progress held.|إشارة GPS قديمة · تم تثبيت التقدم.
+Location permission denied. Enable it in your browser to try again.|تم رفض إذن الموقع. فعّله في المتصفح لإعادة المحاولة.
+GPS is unavailable on this device or connection.|GPS غير متاح على هذا الجهاز أو الاتصال.
+Tracking paused while the app is hidden.|تم إيقاف التتبع مؤقتًا أثناء إخفاء التطبيق.
+No remaining route for this vehicle.|لا يوجد مسار متبقٍ لهذه المركبة.
+Next delivery|التوصيل التالي
+Distance to next|المسافة للنقطة التالية
+Drive to next|وقت القيادة للنقطة التالية
+Route remaining|المسافة المتبقية للمسار
+Remaining drive estimate|وقت القيادة المتبقي تقديريًا
+GPS accuracy|دقة GPS
+<1 min|أقل من دقيقة
+Uses your position only on this device while the app is visible. Estimated driving time, not turn-by-turn directions. Stop safely before using the screen.|يُستخدم موقعك على هذا الجهاز فقط أثناء ظهور التطبيق. الوقت تقديري ولا توجد تعليمات انعطاف. توقف في مكان آمن قبل استخدام الشاشة.
+Simulation · Static road estimates|محاكاة · تقديرات طرق ثابتة
 Vehicle|المركبة
 Complete next stop|إكمال النقطة التالية
 Manage orders|إدارة الطلبات
@@ -165,7 +190,7 @@ Select a demo dispatch, import a delivery CSV, or place stops directly on the ma
 Choose vehicle count, capacity and delivery windows. Optimize to assign stops and estimate arrival times.|حدّد عدد المركبات وسعتها ونوافذ التوصيل الزمنية. حسّن المسارات لتوزيع النقاط وتقدير أوقات الوصول.
 3. Review and share|3. راجع وشارك
 Inspect numbered stops on the map, filter the vehicle manifest, and export your plan.|استعرض نقاط التوصيل المرقمة على الخريطة، وصفِّ كشف المركبات، وصدّر خطتك.
-This pilot uses simulated delivery data and static road estimates with optional sampled live traffic. Street tiles require internet and show road names, not live congestion. Browse anywhere with Street; the outlined central Cairo area is the supported routing region. The Offline layer shows bundled Cairo streets without viewport requests. CSV inputs are sent to the selected server for planning; saved plans and offline progress stay on this device. Use fictional stops in the public demo. Reset routes keeps your selected stops and fleet settings. Start dispatch opens a checkpoint-based simulation. Complete stops, add or cancel orders and replan remaining deliveries. Optional live traffic refreshes automatically when configured and online, with partial coverage. No actual driver tracking or field validation is implied.|تستخدم هذه النسخة التجريبية بيانات توصيل افتراضية وتقديرات ثابتة للطرق، مع حركة مرور مباشرة اختيارية ومحدودة التغطية. تتطلب خريطة الشوارع الإنترنت وتعرض أسماء الطرق لا الازدحام المباشر. يمكنك تصفح أي مكان بخريطة الشوارع، لكن منطقة التخطيط المدعومة هي وسط القاهرة الموضحة على الخريطة. تعرض خريطة دون إنترنت شوارع القاهرة المضمّنة دون إرسال طلبات للمنطقة المعروضة. تُرسل مدخلات CSV إلى الخادم المحدد للتخطيط؛ وتبقى الخطط المحفوظة وتقدم التوصيل دون إنترنت على هذا الجهاز. استخدم نقاطًا افتراضية في العرض العام. تحافظ إعادة ضبط المسارات على النقاط المحددة وإعدادات الأسطول. يبدأ التوصيل محاكاة قائمة على نقاط التوقف. أكمل النقاط أو أضف وألغِ الطلبات وأعد تخطيط التوصيلات المتبقية. تُحدّث حركة المرور المباشرة الاختيارية تلقائيًا عند إعدادها والاتصال بالإنترنت، بتغطية جزئية. لا يوجد تتبع فعلي للسائقين أو تحقق ميداني.
+This pilot uses simulated delivery data and static road estimates with optional sampled live traffic. Street tiles require internet and show road names, not live congestion. Browse anywhere with Street; the outlined central Cairo area is the supported routing region. The Offline layer shows bundled Cairo streets without viewport requests. CSV inputs are sent to the selected server for planning; saved plans and offline progress stay on this device. Use fictional stops in the public demo. Reset routes keeps your selected stops and fleet settings. Start dispatch opens a checkpoint-based simulation. Complete stops, add or cancel orders and replan remaining deliveries. Optional live traffic refreshes automatically when configured and online, with partial coverage. Optional GPS navigation is device-local and foreground-only. It does not validate actual delivery performance, report fleet locations, or provide turn-by-turn directions.|تستخدم هذه النسخة التجريبية بيانات توصيل افتراضية وتقديرات ثابتة للطرق، مع حركة مرور مباشرة اختيارية ومحدودة التغطية. تتطلب خريطة الشوارع الإنترنت وتعرض أسماء الطرق لا الازدحام المباشر. يمكنك تصفح أي مكان بخريطة الشوارع، لكن منطقة التخطيط المدعومة هي وسط القاهرة الموضحة على الخريطة. تعرض خريطة دون إنترنت شوارع القاهرة المضمّنة دون إرسال طلبات للمنطقة المعروضة. تُرسل مدخلات CSV إلى الخادم المحدد للتخطيط؛ وتبقى الخطط المحفوظة وتقدم التوصيل دون إنترنت على هذا الجهاز. استخدم نقاطًا افتراضية في العرض العام. تحافظ إعادة ضبط المسارات على النقاط المحددة وإعدادات الأسطول. يبدأ التوصيل محاكاة قائمة على نقاط التوقف. أكمل النقاط أو أضف وألغِ الطلبات وأعد تخطيط التوصيلات المتبقية. تُحدّث حركة المرور المباشرة الاختيارية تلقائيًا عند إعدادها والاتصال بالإنترنت، بتغطية جزئية. تعمل ملاحة GPS الاختيارية على الجهاز فقط أثناء فتح التطبيق. لا تعني تحققًا ميدانيًا ولا تتبع الأسطول ولا تقدّم تعليمات انعطاف.
 This saves the estimated route, stops and timetable in your current browser, even after closing the page. Only save records on a device you trust.|يحفظ هذا المسار المقدّر ونقاطه وجدوله الزمني داخل المتصفح الحالي، حتى بعد إغلاق الصفحة. احفظ السجلات على جهاز تثق به فقط.
 Dispatch name|اسم خطة التوصيل
 Morning Cairo dispatch|جولة توصيل صباحية بالقاهرة
@@ -486,6 +511,8 @@ Synced|تمت المزامنة
     [/^([\d,.]+|—) packages$/, (_, a) => `${a} طرد`],
     [/^([\d,.]+) min service$/, (_, a) => `${a} د للتسليم`],
     [/^([\d,.]+) min$/, (_, a) => `${a} د`],
+    [/^([\d,.]+) km$/, (_, a) => `${a} كم`],
+    [/^(±?[\d,.]+) m$/, (_, a) => `${a} م`],
     [/^(\d+)h (\d+)m$/, (_, a,b) => `${a} س ${b} د`],
     [/^(\d+)m$/, (_, a) => `${a} د`],
     [/^(.+) drive$/, (_, a) => `القيادة: ${translate(a)}`],

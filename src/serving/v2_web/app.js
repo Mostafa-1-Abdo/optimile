@@ -1236,6 +1236,7 @@ function showPage(page) {
   }
   window.scrollTo({ top: 0, behavior: "instant" });
   if (page === "planner") setTimeout(DispatchMap.resize, 50);
+  window.dispatchEvent(new Event("optimile-page-change"));
 }
 const mapPanel = document.querySelector(".map-panel");
 let fauxFullscreen = false;

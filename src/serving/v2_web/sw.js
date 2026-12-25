@@ -3,11 +3,11 @@
  */
 "use strict";
 // Bump this version whenever the app shell or bundled map changes.
-const CACHE = "optimile-shell-v2-20261225-5";
+const CACHE = "optimile-shell-v2-20261226-gps-1";
 const ROOT = "/static/v2/";
 const SHELL = ["/", "/brand/logo-dark.png", "/brand/logo-light.png",
   ROOT + "manifest.webmanifest", ROOT + "icon-192.png", ROOT + "icon-512.png",
-  ...["product.css", "rtl.css", "i18n.js", "offline.js", "map.js", "saved.js", "app.js", "dynamic.js",
+  ...["product.css", "rtl.css", "i18n.js", "offline.js", "map.js", "saved.js", "app.js", "gps.js", "dynamic.js",
     "vendor/leaflet/leaflet.css", "vendor/leaflet/leaflet.js"].map(x => ROOT + x),
   ...["layers.png","layers-2x.png","marker-icon.png","marker-icon-2x.png","marker-shadow.png"]
     .map(x => ROOT + "vendor/leaflet/images/" + x)];

@@ -10,6 +10,8 @@ window.DispatchMap = (() => {
     baseMapData,
     baseRenderer,
     routeLayers,
+    gpsLayer, gpsMarker, gpsCircle, gpsState = null,
+    routeLines = new Map(),
     baseline,
     markers,
     activeData,
@@ -75,6 +77,8 @@ window.DispatchMap = (() => {
     baseline = L.featureGroup().addTo(map);
     markers = L.featureGroup().addTo(map);
     draftLayer = L.featureGroup().addTo(map);
+    gpsLayer = L.featureGroup().addTo(map);
+    map.on("dragstart", () => window.dispatchEvent(new Event("optimile-gps-pan")));
     map.on("click", (e) => {
       if (pickCallback) {
         const callback = pickCallback;
@@ -467,6 +471,7 @@ window.DispatchMap = (() => {
     if (!activeData) return;
     const data = activeData;
     routeLayers.clearLayers();
+    routeLines.clear();
     baseline.clearLayers();
     markers.clearLayers();
     const points = data.stops.filter(
@@ -520,6 +525,7 @@ window.DispatchMap = (() => {
         lineJoin: "round",
         interactive: false,
       }).addTo(routeLayers);
+      routeLines.set(route.vehicle, {border, front, original: line, trimmed:false});
       if (animatedRoute) {
         const cumulative = [0];
         for (let i = 1; i < line.length; i++)
@@ -712,10 +718,14 @@ window.DispatchMap = (() => {
         if (!data.dynamic) {
           q("vehicle-filter").value = value;
           q("vehicle-filter").dispatchEvent(new Event("change"));
+        } else if (value && q("dynamic-vehicle").value !== value) {
+          q("dynamic-vehicle").value = value;
+          q("dynamic-vehicle").dispatchEvent(new Event("change"));
         }
       };
       leg.append(b);
     }
+    applyGPS(false);
   }
   function bringMapIntoView() {
     if (
@@ -748,6 +758,7 @@ window.DispatchMap = (() => {
     draftLayer.clearLayers();
     q("map-wrap").classList.remove("is-editing");
     activeData = data;
+    gpsState = null;
     pickCallback = null;
     trafficLayer.clearLayers();
     pickedLayer.clearLayers();
@@ -766,7 +777,7 @@ window.DispatchMap = (() => {
       }).addTo(trafficLayer);
     }
     compare = baselineEnabled;
-    selectedVehicle = "";
+    if (!data.dynamic || !data.fleet?.some(v => v.vehicle === selectedVehicle)) selectedVehicle = "";
     roads.clearLayers();
     if (data.map?.roads?.length)
       L.polyline(
@@ -785,6 +796,8 @@ window.DispatchMap = (() => {
     setup();
     cancelAnimation();
     activeData = null;
+    setGPS(null);
+    routeLines.clear();
     draftMode = false;
     selectedVehicle = "";
     compare = false;
@@ -844,6 +857,8 @@ window.DispatchMap = (() => {
     draftClick = onClick;
     draftMove = onMove;
     activeData = null;
+    setGPS(null);
+    routeLines.clear();
     routeLayers.clearLayers();
     baseline.clearLayers();
     markers.clearLayers();
@@ -938,6 +953,46 @@ window.DispatchMap = (() => {
       m.openPopup();
     }
   }
+  function applyGPS(follow) {
+    if (!map || !gpsLayer) return;
+    // Replace only the selected vehicle's remaining line; other vehicles and
+    // stop markers are untouched. Clearing GPS restores planned geometry.
+    for (const [vehicle, lines] of routeLines) {
+      const tracked = gpsState?.vehicle === vehicle && gpsState.path;
+      // Only touch a tracked or previously trimmed line. In particular,
+      // never overwrite the planner's replay or redraw other vehicle paths
+      // on every location fix.
+      if (!tracked && !lines.trimmed) continue;
+      const line = tracked ? asLatLng(gpsState.path) : lines.original;
+      lines.border.setLatLngs(line); lines.front.setLatLngs(line);
+      lines.trimmed = Boolean(tracked);
+    }
+    if (!gpsState || (selectedVehicle && selectedVehicle !== gpsState.vehicle)) {
+      gpsLayer.clearLayers();
+      gpsMarker = gpsCircle = null;
+      return;
+    }
+    const p = gpsState.point;
+    if (!gpsMarker) {
+      gpsCircle = L.circle(p, {radius:gpsState.accuracy,color:"#147dc0",weight:1,
+        fillColor:"#38aef5",fillOpacity:.14,interactive:false}).addTo(gpsLayer);
+      const icon = node("div","gps-position-dot");
+      gpsMarker = L.marker(p,{icon:L.divIcon({html:icon,className:"gps-position-marker",
+        iconSize:[24,24],iconAnchor:[12,12]}),interactive:false,zIndexOffset:2000}).addTo(gpsLayer);
+    }
+    gpsMarker.setLatLng(p);
+    gpsMarker.getElement()?.classList.toggle("gps-stale",gpsState.stale);
+    gpsCircle.setLatLng(p).setRadius(Math.min(50,gpsState.accuracy));
+    if (follow && gpsState.follow && !draftMode && !pickCallback) {
+      if (map.getZoom() < 16) map.setView(p,16,{animate:false});
+      else map.panTo(p,{animate:false});
+    }
+  }
+  function setGPS(state) {
+    if (!state && !gpsState && !gpsMarker) return;
+    gpsState = state;
+    applyGPS(true);
+  }
   function resize() {
     if (map && q("map").offsetWidth)
       map.invalidateSize({ pan: true, animate: false });
@@ -963,6 +1018,7 @@ window.DispatchMap = (() => {
     renderDraft,
     endDraft,
     projectPoint,
+    setGPS,
     pickLocation(callback) {
       setup();
       pickCallback = callback;

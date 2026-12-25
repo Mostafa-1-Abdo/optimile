@@ -85,7 +85,7 @@ For an existing environment use `python -m pip install -r requirements.txt`. For
 
 The initial synthetic dataset contains 160 chronological routes, 2,982 delivery stops and 4,630 fictional parcels. Road connectivity and locations come from the Geofabrik Egypt OpenStreetMap extract (2026-12-01, ODbL). Public transit speeds serve as context only, not actual courier labels. Models and routing strategies were compared by validation partition, with separate held-out and additional synthetic stress checks. Detailed results are in the V2 reports, not the end-user UI.
 
-Next: obtain approved anonymized Egyptian company delivery records, adapt schemas, retrain where necessary and evaluate on an independent real holdout. Optional sampled TomTom live traffic and checkpoint-based dynamic rerouting are implemented; complete traffic coverage, GPS tracking, complete turn restrictions, production authentication and real-world savings are not claimed.
+Next: obtain approved anonymized Egyptian company delivery records, adapt schemas, retrain where necessary and evaluate on an independent real holdout. Optional sampled TomTom live traffic, checkpoint-based dynamic rerouting and opt-in device-local GPS navigation are implemented; complete traffic coverage, background or fleet-wide GPS tracking, complete turn restrictions, production authentication and real-world savings are not claimed.
 
 ## Documentation
 

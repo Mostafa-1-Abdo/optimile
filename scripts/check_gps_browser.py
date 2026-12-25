@@ -1,0 +1,168 @@
+"""Local V2 GPS acceptance. Real Chromium geolocation API with synthetic fixes.
+
+Only bundled fictional Cairo data is used. No personal location, external tiles,
+provider traffic calls, or physical movement are required.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check(chromium_path=None, port=8786):
+    from playwright.sync_api import sync_playwright
+
+    address = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryFile() as log:
+        server = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "src.serving.v2_api:app",
+             "--host", "127.0.0.1", "--port", str(port)],
+            cwd=ROOT, env={**os.environ, "OPTIMILE_TOMTOM_KEY": "",
+                          "OPTIMILE_PUBLIC_DEMO": "0",
+                          "OPTIMILE_PUBLIC_LIVE_TRAFFIC": "0",
+                          "OPTIMILE_TRAFFIC_BUDGET_PATH": ""},
+            stdout=log, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(160):
+                try:
+                    with urlopen(address + "/ready", timeout=1) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    time.sleep(.25)
+            else:
+                raise RuntimeError("Local V2 bundle/server not ready.")
+            with sync_playwright() as p:
+                options = {"headless": True}
+                if chromium_path:
+                    options.update(executable_path=chromium_path,
+                        args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"])
+                browser = p.chromium.launch(**options)
+                context = browser.new_context(
+                    viewport={"width": 375, "height": 812}, is_mobile=True,
+                    has_touch=True, reduced_motion="reduce",
+                    permissions=["geolocation"],
+                    geolocation={"latitude": 30.05, "longitude": 31.25, "accuracy": 4})
+                page = context.new_page()
+                issues, posts = [], []
+                page.on("pageerror", lambda error: issues.append(str(error)))
+                page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+                page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
+                page.goto(address, wait_until="domcontentloaded")
+                page.wait_for_function("OfflineDispatch.ready && !!navigator.serviceWorker.controller && !document.querySelector('#run').disabled", timeout=90000)
+                assert page.locator("#gps-card").is_hidden()
+                page.locator("#route").select_option("EGSIM_00137")
+                page.locator("#vehicles").fill("1")
+                page.locator("#run").click()
+                page.wait_for_function("!!OfflineDispatch.get()?.plan && !document.querySelector('#dynamic-start').disabled", timeout=120000)
+                page.locator("#dynamic-start").click()
+                page.wait_for_function("!!OfflineDispatch.get()?.active && !document.querySelector('#dynamic-complete').disabled", timeout=120000)
+                page.wait_for_function("!document.querySelector('#gps-toggle').disabled")
+                assert page.locator("#gps-card").is_visible()
+                # Derive synthetic GPS coordinates along the actual planned leg, not
+                # an arbitrary pixel or real phone location.
+                fixture = page.evaluate("""() => {
+                  const s=OfflineDispatch.get().active;
+                  const v=s.fleet.find(v=>v.vehicle===document.querySelector('#dynamic-vehicle').value);
+                  const r=s.map.paths.find(r=>r.vehicle===v.vehicle);
+                  const p=NavigationGeometry.prepare(r,v.schedule);
+                  if(p.nextDistance<100) throw Error('Expected a >100m demo leg');
+                  return {start:p.path[0], second:NavigationGeometry.remaining(p,40).path[0],
+                    third:NavigationGeometry.remaining(p,65).path[0], pending:s.metrics.pending};
+                }""")
+                def position(point):
+                    # Chromium injects the location into navigator.geolocation.
+                    context.set_geolocation({"longitude":point[0],"latitude":point[1],"accuracy":4})
+
+                def state(name):
+                    page.wait_for_function("s=>document.querySelector('#gps-card').dataset.state===s", arg=name, timeout=15000)
+
+                def distance():
+                    result = page.locator("#gps-next-distance").inner_text().split()
+                    return float(result[0]) * (1000 if result[1]=="km" else 1)
+
+                position(fixture["start"])
+                page.locator("#gps-toggle").click()
+                state("matched")
+                assert page.locator(".gps-position-marker").count() == 1
+                assert page.locator("#map-wrap").get_attribute("data-mode") == "offline"
+                original = distance()
+                before = len(posts)
+                page.wait_for_timeout(1100)
+                position(fixture["second"])
+                page.wait_for_function("start=>{const [n,u]=document.querySelector('#gps-next-distance').textContent.split(' ');return Number(n)*(u==='km'?1000:1)<start-15}", arg=original, timeout=15000)
+                after = distance()
+                context.set_geolocation({"longitude":fixture["second"][0],
+                    "latitude":fixture["second"][1],"accuracy":150})
+                state("inaccurate")
+                assert distance() == after
+                assert len(posts) == before, "GPS unexpectedly posted to the API"
+                assert page.evaluate("OfflineDispatch.get().active.metrics.pending") == fixture["pending"]
+                page.wait_for_timeout(1100)
+                position([fixture["start"][0]+.02,fixture["start"][1]+.02])
+                state("offroute")
+                assert distance() == after, "Off-route fix consumed progress"
+                # The real service worker and browser offline mode are active.
+                context.set_offline(True)
+                page.wait_for_timeout(1100)
+                position(fixture["third"])
+                state("matched")
+                assert distance() <= after
+                assert len(posts) == before
+                assert page.evaluate("OfflineDispatch.get().active.metrics.pending") == fixture["pending"]
+                # Language changes and narrow viewports must not hide controls.
+                page.locator("#language").click()
+                assert page.locator("html").get_attribute("dir") == "rtl"
+                assert page.locator("#gps-toggle").inner_text() == "إيقاف GPS"
+                for width in (320, 375, 820, 1366):
+                    page.set_viewport_size({"width":width,"height":812})
+                    page.wait_for_timeout(150)
+                    assert page.locator("#gps-card").evaluate("el=>el.scrollWidth<=el.clientWidth+1"), width
+                    assert page.locator("#map").evaluate("el=>el.clientHeight>=220"), width
+                page.set_viewport_size({"width":375,"height":812})
+                page.locator("#fullscreen").click()
+                assert page.locator("#gps-toggle").is_visible()
+                assert page.locator("#map").evaluate("el=>el.clientHeight>=220")
+                page.locator("#fullscreen").click()
+                page.locator("#gps-toggle").click()
+                state("idle")
+                assert page.locator(".gps-position-marker").count() == 0
+                # Reload while offline: dispatch remains, GPS must be opt-in
+                # every page load; no last fix persisted.
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("!!OfflineDispatch.get()?.active && !document.querySelector('#gps-card').hidden", timeout=60000)
+                assert page.locator("#gps-toggle").get_attribute("aria-pressed") == "false"
+                assert page.locator("#gps-next-distance").inner_text() == "—"
+                assert page.locator(".gps-position-marker").count() == 0
+                # Denied permission is recoverable without touching dispatch.
+                page.evaluate("""()=>{navigator.geolocation.watchPosition=(ok,err)=>{
+                  setTimeout(()=>err({code:1}),0);return 999;};}""")
+                page.locator("#gps-toggle").click()
+                state("denied")
+                assert page.locator("#gps-toggle").get_attribute("aria-pressed") == "false"
+                assert page.locator("#dynamic-complete").is_enabled()
+                assert not issues, issues
+                browser.close()
+            print("PASS: foreground GPS, route progress, off-route/low-accuracy hold, offline fix, RTL/fullscreen, no GPS POST, opt-in after reload, denied permission.")
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                server.kill(); server.wait()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chromium-path")
+    parser.add_argument("--port", type=int, default=8786)
+    args = parser.parse_args()
+    check(args.chromium_path, args.port)

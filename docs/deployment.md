@@ -55,6 +55,7 @@ Dispatch API responses are marked no-store; the service worker caches only
 the versioned app shell, public catalog and bundled Cairo basemap. When
 changing shell assets, bump the cache version in `src/serving/v2_web/sw.js`.
 The service worker installs the entire new shell before activating it.
+Foreground GPS navigation requires HTTPS (or local development on localhost) and explicit browser permission. The optional device-local preview does not post or persist position fixes, and does not provide background tracking or position-based server replanning.
 The OSM
 cartography is attributed to OpenStreetMap contributors under ODbL 1.0;
 no real courier performance or complete traffic coverage is claimed.

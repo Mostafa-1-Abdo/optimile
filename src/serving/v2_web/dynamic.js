@@ -108,6 +108,7 @@ window.DynamicDispatch = (() => {
       pickKind = null;
     }
     trafficControls();
+    window.GPSNavigation?.setDispatch(session, v?.vehicle || "");
   }
   function trafficControls() {
     if (!session) return;
@@ -243,7 +244,7 @@ window.DynamicDispatch = (() => {
             t.matched_edges +
             " matched directed edges · " +
             new Date(t.sampled_at).toLocaleTimeString()
-          : "Simulation · Static road estimates · No live tracking";
+          : "Simulation · Static road estimates";
     if (!canRemote() || (data.recovered_checkpoint && data.traffic.source === "tomtom"))
       q("map-data-scope").textContent = "Saved travel estimates · await a fresh traffic update.";
     q("dynamic-progress").textContent =
@@ -548,7 +549,10 @@ window.DynamicDispatch = (() => {
     };
   }
   q("dynamic-start").onclick = begin;
-  q("dynamic-vehicle").onchange = vehicleControls;
+  q("dynamic-vehicle").onchange = () => {
+    vehicleControls();
+    DispatchMap.selectVehicle(q("dynamic-vehicle").value);
+  };
   q("dynamic-cancel-stop").onchange = () => {
     const id = q("dynamic-cancel-stop").value;
     if (id) DispatchMap.focusStop(id);
@@ -757,6 +761,7 @@ window.DynamicDispatch = (() => {
     storageAvailable = false;
     offline.setBlocked(false);
     session = null;
+    window.GPSNavigation?.stop();
     nextAutoAt = nextManualAt = 0;
     picking = false;
     pickKind = null;

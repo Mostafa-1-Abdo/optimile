@@ -249,8 +249,7 @@
                 <span class="mode-dot"></span> Simulation in progress
               </div>
               <p class="fine">
-                Advance a vehicle to its next stop, then replan from its latest
-                checkpoint. No GPS tracking.
+                Confirm each delivery manually. Optional GPS follows the selected vehicle on this device.
               </p>
               <label for="dynamic-vehicle">Vehicle</label>
               <select id="dynamic-vehicle"></select>
@@ -496,6 +495,21 @@
                 </div>
                 <div id="map-empty">Your delivery points will appear here</div>
               </div>
+              <section id="gps-card" class="gps-card" hidden aria-label="GPS navigation">
+                <div class="gps-heading">
+                  <div><strong>GPS navigation</strong> <span aria-hidden="true">·</span> <strong id="gps-vehicle"></strong><p id="gps-state" role="status">GPS is off. Enable it to follow this vehicle.</p></div>
+                  <div class="gps-actions"><button id="gps-toggle" class="secondary" type="button" aria-pressed="false">Start GPS</button><button id="gps-follow" class="secondary" type="button" aria-pressed="true" hidden>Following position</button></div>
+                </div>
+                <div class="gps-metrics">
+                  <div><small>Next delivery</small><strong id="gps-stop-id" data-no-translate>—</strong></div>
+                  <div><small>Distance to next</small><strong id="gps-next-distance">—</strong></div>
+                  <div><small>Drive to next</small><strong id="gps-next-time">—</strong></div>
+                  <div><small>Route remaining</small><strong id="gps-route-distance">—</strong></div>
+                  <div><small>Remaining drive estimate</small><strong id="gps-route-time">—</strong></div>
+                  <div><small>GPS accuracy</small><strong id="gps-accuracy">—</strong></div>
+                </div>
+                <p class="gps-hint">Uses your position only on this device while the app is visible. Estimated driving time, not turn-by-turn directions. Stop safely before using the screen.</p>
+              </section>
               <div class="map-footer">
                 <div id="legend" class="legend">
                   <span>◆ Depot</span><span>● Stop</span>
@@ -789,11 +803,13 @@
             </p>
           </div>
         </div>
+        <h3>GPS navigation</h3>
+        <p class="fine">Start a dispatch, select your vehicle, then press Start GPS and allow location access. The map follows your phone and trims the active road leg as you move. Confirm each delivery manually. If you leave the route, return to it before continuing; the preview does not reroute from your GPS position. Keep the app visible and use it safely.</p>
         <h3>Offline dispatch</h3>
         <p class="fine">On iPhone or iPad: open OptiMile in Safari, tap Share, choose Add to Home Screen, then tap Add. On Android or desktop, use the browser's Install app or Add to Home Screen option if available.</p>
         <p class="fine">Open the app online first, optimize and start a dispatch to save it on this device. Wait until the offline map is ready. You can install the app from your browser or add it to your home screen. While offline, view your saved route and complete the next stops. New optimization, added or cancelled orders and live traffic need a connection. Completed stops synchronize in order when you reconnect. If synchronization cannot be recovered, export your saved progress before returning to the planner. Device storage may be cleared by the browser; save only fictional demo stops on a device you trust.</p>
         <p class="fine">
-          This pilot uses simulated delivery data and static road estimates with optional sampled live traffic. Street tiles require internet and show road names, not live congestion. Browse anywhere with Street; the outlined central Cairo area is the supported routing region. The Offline layer shows bundled Cairo streets without viewport requests. CSV inputs are sent to the selected server for planning; saved plans and offline progress stay on this device. Use fictional stops in the public demo. Reset routes keeps your selected stops and fleet settings. Start dispatch opens a checkpoint-based simulation. Complete stops, add or cancel orders and replan remaining deliveries. Optional live traffic refreshes automatically when configured and online, with partial coverage. No actual driver tracking or field validation is implied.
+          This pilot uses simulated delivery data and static road estimates with optional sampled live traffic. Street tiles require internet and show road names, not live congestion. Browse anywhere with Street; the outlined central Cairo area is the supported routing region. The Offline layer shows bundled Cairo streets without viewport requests. CSV inputs are sent to the selected server for planning; saved plans and offline progress stay on this device. Use fictional stops in the public demo. Reset routes keeps your selected stops and fleet settings. Start dispatch opens a checkpoint-based simulation. Complete stops, add or cancel orders and replan remaining deliveries. Optional live traffic refreshes automatically when configured and online, with partial coverage. Optional GPS navigation is device-local and foreground-only. It does not validate actual delivery performance, report fleet locations, or provide turn-by-turn directions.
         </p>
       </section>
     </main>
@@ -843,6 +859,7 @@
     <script src="/static/v2/map.js" defer></script>
     <script src="/static/v2/saved.js" defer></script>
     <script src="/static/v2/app.js" defer></script>
+    <script src="/static/v2/gps.js" defer></script>
     <script src="/static/v2/dynamic.js" defer></script>
   </body>
 </html>
