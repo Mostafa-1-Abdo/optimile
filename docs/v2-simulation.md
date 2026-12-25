@@ -20,7 +20,7 @@ Download the V2 local bundle from the project's existing Drive folder; extract i
 .\.venv-v2\Scripts\python.exe -m uvicorn src.serving.v2_api:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000/ in your browser. No API key. Use the test-route catalog, select a routing strategy, toggle time windows or vehicle count, examine a map and manifest, and export JSON. The map is static estimated road geometry, not navigation. For single-vehicle catalog routes, Compare toggles the synthetic-driver road path. The local CSV mode includes a generated sample and lets you select a new file, depot and dispatch time. CSV fields: stop_id, lat, lng, packages, volume_cm3, max_pkg_volume_cm3, and optional paired tw_start_h/tw_end_h (relative to departure). No personal data is needed, and the local API does not persist inputs. Snap distance must be within 150 m of the bundled central Cairo network; 100 stops maximum. There is no synthetic-reference or measured-savings metric for custom inputs. Hard windows and fleet solve using OR-Tools; PPO and other candidates remain research alternatives for unconstrained single-vehicle open routes. Capacity is a volume constraint only. Fleet comparisons with one synthetic driver are intentionally not made.
+Open http://127.0.0.1:8000/ in your browser. No API key. Use the test-route catalog, select a routing strategy, toggle time windows or vehicle count, examine a map and manifest, and export JSON. The map is static estimated road geometry, not navigation. For single-vehicle catalog routes, Compare toggles the synthetic-driver road path. The local CSV mode includes a generated sample and lets you select a new file, depot and dispatch time. CSV fields: stop_id, lat, lng, packages, volume_cm3, max_pkg_volume_cm3, and optional paired tw_start_h/tw_end_h (relative to departure). No personal data is needed, and the local API does not persist inputs. Snap distance must be within 150 m of the bundled central Cairo network; 100 stops maximum. There is no synthetic-reference or measured-savings metric for custom inputs. Hard windows and fleet solve using OR-Tools; PPO and other candidates remain research alternatives for unconstrained single-vehicle open routes. Capacity is a volume constraint only. If hard windows are off, fleet arrival estimates and lateness are diagnostics rather than enforced guarantees. Fleet comparisons with one synthetic driver are intentionally not made.
 
 The API includes `/health`, `/api/v2/catalog`, `/api/v2/metrics`, `/api/v2/plan`, `/api/v2/custom-plan`, `/api/v2/template`, `/predict` and interactive `/docs`. Bind to loopback only. Authentication, production load and security are not implemented.
 
@@ -77,6 +77,15 @@ Open http://127.0.0.1:5000. The relocation script updates V2 local artifact URIs
 ```
 
 The CLI refuses to overwrite an existing workspace. Reproduction can vary slightly across software/hardware and OR-Tools time-limited search. Use the packaged artifact checksums to reproduce the initial served state. For exact versions see `requirements-simulation*.txt` and `workspace_v2/reports/environment.json`.
+
+## Further synthetic quality checks
+
+Run the contextual speed audit over the fixed pilot and the independent-seed/larger-route check (requires full optional RL dependencies). These scripts never select or replace the initial champion artifacts.
+
+```powershell
+.\.venv-v2\Scripts\python.exe -m src.simulation.speed_audit --dataset data_v2/raw/egypt_sim_pilot --graph data_v2/raw/cairo_osm_road_graph_odbl.npz --output workspace_v2/reports/speed_audit_repeat.json
+.\.venv-v2\Scripts\python.exe -m src.simulation.stress_test --graph data_v2/raw/cairo_osm_road_graph_odbl.npz --artifact-root workspace_v2/artifacts --output-dir workspace_v2/stress_repeat
+```
 
 ## Limitations / next step
 

@@ -70,6 +70,17 @@ def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,
     if method=='ppo' and not (ppo_path/'tier3_config.json').exists():ppo_path=ppo_path/'ppo_candidate'
     if vehicles is not None:
         result=solve_fleet(planned,predicted,vehicles,capacity_only=not enforce_windows,time_limit_seconds=2)
+        # Capacity-only optimization does not enforce windows. Independently
+        # diagnose ETA/late stops for each assigned open route for dispatch UI.
+        if result['status']=='feasible' and not enforce_windows:
+            lookup={node:i for i,node in enumerate(planned.node_ids)}
+            stop_by_id={stop.stop_id:stop for stop in planned.stops}
+            for vehicle in result['vehicle_routes']:
+                if not vehicle['used']:continue
+                order=vehicle['sequence'];indices=[lookup[node] for node in order]
+                subset=replace(planned,stops=tuple(stop_by_id[node] for node in order[1:]),driver_order=None)
+                matrix=TravelMatrix(tuple(order),predicted.values[np.ix_(indices,indices)],predicted.source_kind,predicted.source_name)
+                vehicle['diagnostic_schedule']=evaluate_schedule(subset,matrix,order)
         mode='fleet_ortools'
     elif enforce_windows:
         result=solve_time_windows(planned,predicted,time_limit_seconds=2);mode='single_ortools_windows'

@@ -51,6 +51,12 @@ class V2PipelineTests(unittest.TestCase):
             matrix=road_matrix_for_manifest(graph,m)
             self.assertEqual(matrix.source_kind,'road_network_estimate')
             self.assertTrue(np.allclose(matrix.values,base.values))
+            import importlib.util
+            if importlib.util.find_spec('ortools'):
+                fleet=predict_route(m,base,art,vehicles=[{'vehicle_id':'Van A','capacity_cm3':1e6},{'vehicle_id':'Van B','capacity_cm3':1e6}])
+                self.assertEqual(fleet['status'],'feasible')
+                assigned=[s for v in fleet['plan']['vehicle_routes'] if v['used'] for s in v['diagnostic_schedule']['stops']]
+                self.assertEqual({s['stop_id'] for s in assigned},{s.stop_id for s in m.stops})
             from dataclasses import replace
             invalid=replace(m,depot=replace(m.depot,lat=29))
             with self.assertRaisesRegex(ValueError,'outside supported|Outside supported'):
