@@ -1305,6 +1305,8 @@ navButtons[0].onclick = () => showPage("planner");
 (async () => {
   try {
     catalog = await api("/api/v2/dispatch/catalog");
+    if (catalog.public_demo)
+      q("planner-subtitle").textContent = "Public demo · use fictional stops only. Do not enter customer addresses.";
     q("route").replaceChildren();
     for (const [index, route] of catalog.routes.entries()) {
       const option = el(

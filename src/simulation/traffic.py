@@ -215,7 +215,7 @@ class LiveTrafficCache:
         self.cap = 960
 
     def available(self):
-        return bool(os.environ.get("OPTIMILE_TOMTOM_KEY", "").strip())
+        return os.environ.get("OPTIMILE_PUBLIC_DEMO", "").strip() != "1" and bool(os.environ.get("OPTIMILE_TOMTOM_KEY", "").strip())
 
     def _month(self):
         month = datetime.now(timezone.utc).strftime("%Y-%m")

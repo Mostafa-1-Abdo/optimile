@@ -29,6 +29,8 @@
 
 The launcher creates an isolated V2 environment, installs only the dependencies needed for the selected models, starts the local server and opens **http://127.0.0.1:8000**. No account or paid API key is required. See [setup and troubleshooting](docs/v2-simulation.md) for manual commands and optional research dependencies.
 
+For public hosting, see the [Docker deployment guide](docs/deployment.md).
+
 ## Dispatch workspace
 
 - **Create a dispatch:** select demo deliveries, import a CSV, or place a depot and stops on the map. Edit parcel quantities, volumes and delivery windows.

@@ -5,7 +5,9 @@ import os
 import importlib.util
 from pathlib import Path
 from typing import Any
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request as HTTPRequest
+from fastapi.responses import JSONResponse
+from threading import Lock
 from pydantic import BaseModel, ConfigDict
 from src.localization.schema import RouteManifest, TravelMatrix
 from src.simulation.predictor import predict_route
@@ -15,6 +17,34 @@ app = FastAPI(
     description="Local simulation-trained models; not validated on real operations.",
     version="2.0.0-experimental",
 )
+
+
+def public_demo_mode():
+    return os.environ.get("OPTIMILE_PUBLIC_DEMO", "").strip() == "1"
+
+
+_DEMO_SLOT = Lock()
+
+
+@app.middleware("http")
+async def limit_public_demo(request: HTTPRequest, call_next):
+    if not public_demo_mode() or request.method != "POST":
+        return await call_next(request)
+    if request.url.path == "/predict":
+        return JSONResponse({"detail": "Raw model inference is disabled on the hosted demo."}, status_code=403)
+    if not request.url.path.startswith("/api/v2/"):
+        return await call_next(request)
+    try:
+        if int(request.headers.get("content-length", "0")) > 512 * 1024:
+            return JSONResponse({"detail": "Demo request too large."}, status_code=413)
+    except ValueError:
+        return JSONResponse({"detail": "Invalid request size."}, status_code=400)
+    if not _DEMO_SLOT.acquire(blocking=False):
+        return JSONResponse({"detail": "Demo is processing another request. Please try again shortly."}, status_code=429)
+    try:
+        return await call_next(request)
+    finally:
+        _DEMO_SLOT.release()
 
 
 def artifact_dir():
@@ -115,6 +145,15 @@ def dataset_root():
     return data_root() / "egypt_sim_pilot"
 
 
+@app.get("/ready")
+def ready():
+    required = [data_root() / "cairo_osm_road_graph_odbl.npz", dataset_root() / "metadata.json",
+                dataset_root() / "road_reference_cases.json"]
+    if not health()["ready"] or not all(path.is_file() for path in required):
+        raise HTTPException(503, "Demo runtime assets not ready.")
+    return {"ready": True}
+
+
 def route_index():
     base = dataset_root()
     return {
@@ -190,6 +229,7 @@ def dispatch_catalog():
             {k: v for k, v in route.items() if k != "split"} for route in ranked
         ],
         "routing_bounds": data["routing_bounds"],
+        "public_demo": public_demo_mode(),
         "health": {
             "ready": data["health"]["ready"],
             "missing": data["health"]["missing"],
