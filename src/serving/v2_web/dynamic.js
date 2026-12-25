@@ -9,7 +9,8 @@ window.DynamicDispatch = (() => {
     nextAutoAt = 0,
     nextManualAt = 0,
     picking = false,
-    pickKind = null;
+    pickKind = null,
+    storageAvailable = false;
   // Deliberate developer-only test surface; ordinary dispatches only show live controls.
   q("dynamic-test-traffic").hidden =
     new URLSearchParams(location.search).get("traffic_test") !== "1";
@@ -40,10 +41,13 @@ window.DynamicDispatch = (() => {
   });
   const basePath = () =>
     "/api/v2/dynamic/" + encodeURIComponent(session.session_id);
+  const offline = window.OfflineDispatch;
+  const canRemote = () => offline.online() && !offline.blocked && !offline.get()?.queue?.length;
   const setPlan = (data) => {
     if (session || busy) return;
     initial = data?.status === "feasible" && data.dynamic_seed ? data : null;
     q("dynamic-start").hidden = !initial;
+    q("dynamic-start").disabled = !offline.online();
   };
   function selected() {
     return session?.fleet.find((v) => v.vehicle === q("dynamic-vehicle").value);
@@ -90,15 +94,30 @@ window.DynamicDispatch = (() => {
       "location-selected",
       Boolean(orderPoint),
     );
-    q("dynamic-complete").disabled = busy || !v?.pending;
-    q("dynamic-add").disabled = busy || !v || !orderPoint;
-    q("dynamic-cancel").disabled = busy || !v?.pending;
-    q("dynamic-apply-traffic").disabled = busy || !trafficPoint;
+    const remote = canRemote();
+    q("dynamic-complete").disabled = busy || !v?.pending || (!remote && !storageAvailable);
+    q("dynamic-orders").inert = !remote;
+    q("dynamic-traffic").inert = !remote;
+    q("dynamic-add").disabled = busy || !remote || !v || !orderPoint;
+    q("dynamic-cancel").disabled = busy || !remote || !v?.pending;
+    q("dynamic-apply-traffic").disabled = busy || !remote || !trafficPoint;
+    q("dynamic-refresh").disabled = busy || !navigator.onLine;
+    if (!remote) {
+      DispatchMap.cancelPick();
+      picking = false;
+      pickKind = null;
+    }
     trafficControls();
   }
   function trafficControls() {
     if (!session) return;
     const live = session.traffic.source === "tomtom";
+    if (!canRemote()) {
+      q("dynamic-auto").disabled = true;
+      q("dynamic-live").hidden = true;
+      q("dynamic-live-info").textContent = "Offline or unsynced progress · live traffic and order changes are paused.";
+      return;
+    }
     q("dynamic-auto").checked = session.auto_live || live;
     q("dynamic-auto").disabled =
       busy ||
@@ -165,9 +184,9 @@ window.DynamicDispatch = (() => {
       "button,input,select",
     ))
       control.disabled = value;
-    q("dynamic-start").disabled = value;
-    q("dynamic-refresh").disabled = value;
-    q("plan-form").inert = value || Boolean(session);
+    q("dynamic-start").disabled = value || !offline.online();
+    q("dynamic-refresh").disabled = value || !navigator.onLine;
+    q("plan-form").inert = value || Boolean(session) || !offline.online();
     q("saved-link").disabled = value || Boolean(session);
     q("reset-routes").disabled = value || Boolean(session);
     q("replay-routes").disabled = value || Boolean(session);
@@ -225,6 +244,8 @@ window.DynamicDispatch = (() => {
             " matched directed edges · " +
             new Date(t.sampled_at).toLocaleTimeString()
           : "Simulation · Static road estimates · No live tracking";
+    if (!canRemote() || (data.recovered_checkpoint && data.traffic.source === "tomtom"))
+      q("map-data-scope").textContent = "Saved travel estimates · await a fresh traffic update.";
     q("dynamic-progress").textContent =
       data.completed.length +
       " completed · " +
@@ -345,12 +366,13 @@ window.DynamicDispatch = (() => {
       rows.append(tr);
     }
     DispatchMap.configureCoverage(catalog?.routing_bounds, true);
+    if (!offline.online()) DispatchMap.useOffline();
     DispatchMap.render(data, false, false, preserveView);
     if (orderPoint) DispatchMap.showPickedPoint(orderPoint.lat, orderPoint.lng);
     vehicleControls();
   }
   async function begin() {
-    if (!initial || busy || session || isSolving) return;
+    if (!initial || busy || session || isSolving || !offline.online()) return;
     setBusy(true);
     notice("Starting local dispatch simulation…");
     try {
@@ -359,12 +381,23 @@ window.DynamicDispatch = (() => {
         json({ seed: initial.dynamic_seed }),
       );
       orderPoint = trafficPoint = null;
+      try {
+        await offline.flush();
+        await offline.storeActive(data, initial, catalog);
+        storageAvailable = true;
+      } catch {
+        storageAvailable = false;
+      }
       q("dynamic-order-point").textContent =
         "Click a street on the map to place a new delivery.";
       q("dynamic-traffic-point").textContent = "No area selected";
       render(data);
       eventLog(
-        "Dispatch started. Complete a stop or change an order or traffic conditions.",
+        storageAvailable
+          ? (data.checkpoint_persistent
+            ? "Dispatch saved on this device. Complete stops even without a connection."
+            : "Dispatch saved on this device. If server recovery fails, export offline progress.")
+          : "Dispatch started online. Offline storage is unavailable on this device.",
       );
     } catch (err) {
       notice(err.message, true);
@@ -373,7 +406,7 @@ window.DynamicDispatch = (() => {
     }
   }
   async function send(event, message) {
-    if (!session || busy) return false;
+    if (!session || busy || !canRemote()) return false;
     setBusy(true);
     picking = false;
     pickKind = null;
@@ -396,6 +429,11 @@ window.DynamicDispatch = (() => {
         basePath() + "/event",
         json({ ...event, revision: session.revision }),
       );
+      try {
+        if (storageAvailable) await offline.storeActive(data, initial, catalog);
+      } catch {
+        storageAvailable = false;
+      }
       if (
         event.kind === "traffic_auto_tick" &&
         data.revision === previousRevision
@@ -424,6 +462,10 @@ window.DynamicDispatch = (() => {
         // Fetch local status (not provider data) to honour any server retry delay.
         try {
           session = await api(basePath());
+          if (storageAvailable) {
+            try { await offline.storeActive(session, initial, catalog); }
+            catch { storageAvailable = false; }
+          }
           nextAutoAt =
             Date.now() + Math.max(30, session.next_refresh_seconds || 0) * 1000;
           nextManualAt =
@@ -446,7 +488,7 @@ window.DynamicDispatch = (() => {
     );
   }
   function choose(kind) {
-    if (busy || !session) return;
+    if (busy || !session || !canRemote()) return;
     picking = true;
     pickKind = kind;
     if (kind === "order") {
@@ -511,16 +553,91 @@ window.DynamicDispatch = (() => {
     const id = q("dynamic-cancel-stop").value;
     if (id) DispatchMap.focusStop(id);
   };
-  q("dynamic-complete").onclick = () =>
-    send(
-      { kind: "complete", vehicle: selected().vehicle },
-      "Stop completed. Remaining routes recalculated from the vehicle checkpoint.",
-    );
+  async function completeNext() {
+    if (!session || busy || !selected()?.schedule.length) return;
+    const v = selected(), row = v.schedule[0];
+    if (!storageAvailable) {
+      if (!canRemote()) return eventLog("Offline storage is unavailable. Connect before completing a stop.", true);
+      await send({kind: "complete", vehicle: v.vehicle, stop_id: row.stop_id},
+        "Stop completed. Remaining routes recalculated from the vehicle checkpoint.");
+      return;
+    }
+    setBusy(true);
+    try {
+      // Save the precise next stop first. If the network is lost during POST,
+      // the event survives reload and will be reconciled by identity.
+      await offline.queueNext(v.vehicle, row.stop_id, row.order);
+      render(offline.projected(), true);
+      eventLog("Stop completed locally. Progress saved on this device.");
+    } catch (error) {
+      eventLog(error.message, true);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    if (offline.online() && !offline.blocked) sync();
+  }
+  async function sync(force = false) {
+    if (!session || busy || !navigator.onLine || (!force && !offline.online())) return;
+    if (!storageAvailable) {
+      setBusy(true);
+      try { render(await api(basePath()), true); eventLog("Dispatch status refreshed."); }
+      catch (error) { eventLog(error.message, true); }
+      finally { setBusy(false); }
+      return;
+    }
+    const record = offline.get();
+    if (!record?.active || record.active.session_id !== session.session_id) return;
+    const queue = record.queue.slice();
+    setBusy(true);
+    try {
+      let current;
+      try { current = await api(basePath()); }
+      catch (error) {
+        if (error.status !== 404) throw error;
+        if (!record.active.checkpoint) {
+          throw Object.assign(Error("Server session expired. Export your saved offline progress."), {conflict: true});
+        }
+        try {
+          current = await api("/api/v2/dynamic/resume", json({checkpoint: record.active.checkpoint}));
+        } catch (resumeError) {
+          if ([409, 422].includes(resumeError.status)) resumeError.conflict = true;
+          throw resumeError;
+        }
+      }
+      for (const event of queue) {
+        const existing = current.history.find((r) => r.stop_id === event.stop_id);
+        if (existing) {
+          if (existing.status === "completed" && existing.vehicle === event.vehicle && existing.order === event.order)
+            continue; // Previous response may have been lost; do not complete a second stop.
+          throw Object.assign(Error("Saved delivery conflicts with server progress. Export your offline progress."), {conflict: true});
+        }
+        const first = current.fleet.find((v) => v.vehicle === event.vehicle)?.schedule[0];
+        if (!first || first.stop_id !== event.stop_id || first.order !== event.order)
+          throw Object.assign(Error("Server route order changed. Local progress is preserved; retry or export it."), {conflict: true});
+        current = await api(basePath() + "/event", json({kind: "complete",
+          vehicle: event.vehicle, stop_id: event.stop_id, revision: current.revision}));
+      }
+      // One durable transaction removes the queue only after every event has
+      // been confirmed. An interrupted sync safely repeats by stop identity.
+      await offline.commitSynced(current, queue);
+      offline.setBlocked(false);
+      render(current, true);
+      eventLog(queue.length ? "Offline deliveries synchronized successfully." : "Dispatch status refreshed.");
+    } catch (error) {
+      if (error.conflict || error.status === 409 || error.status === 422) offline.setBlocked(true);
+      eventLog("Sync not completed · " + error.message, true);
+    } finally {
+      setBusy(false);
+      offline.updateStatus();
+    }
+  }
+  q("dynamic-complete").onclick = completeNext;
   q("dynamic-pick-order").onclick = () => choose("order");
   q("dynamic-pick-traffic").onclick = () => choose("traffic");
   q("dynamic-add-form").onsubmit = async (e) => {
     e.preventDefault();
-    if (!orderPoint || busy || !selected()) return;
+    if (!orderPoint || busy || !selected() || !canRemote()) return;
     try {
       const ok = await send(
         {
@@ -593,6 +710,7 @@ window.DynamicDispatch = (() => {
   function autoTick() {
     if (
       !session ||
+      !canRemote() ||
       !session.auto_live ||
       !session.metrics.pending ||
       busy ||
@@ -612,36 +730,32 @@ window.DynamicDispatch = (() => {
     if (session) trafficControls();
   }, 1000);
   document.addEventListener("visibilitychange", autoTick);
-  q("dynamic-refresh").onclick = async () => {
-    if (!session || busy) return;
-    setBusy(true);
-    try {
-      render(await api(basePath()));
-      eventLog("Dispatch status refreshed.");
-    } catch (err) {
-      eventLog(err.message, true);
-    } finally {
-      setBusy(false);
-    }
-  };
+  q("dynamic-refresh").onclick = () => sync(true);
+  q("offline-retry").onclick = () => { if (session) sync(true); };
+  window.addEventListener("online", () => { if (session) sync(true); });
+  setInterval(() => {
+    if (session && navigator.onLine && !offline.blocked &&
+        (offline.get()?.queue.length || !offline.online())) sync(true);
+  }, 20000);
   q("dynamic-end").onclick = async () => {
-    if (
-      !session ||
-      busy ||
-      !confirm(
-        "Return to the original plan? Current dispatch progress will be discarded and automatic traffic updates will stop.",
-      )
-    )
-      return;
+    if (!session || busy) return;
+    const unsynced = offline.get()?.queue.length || 0;
+    const prompt = unsynced
+      ? "Discard this dispatch and its unsynced completions? Export progress first if you need to keep it."
+      : "Return to the original plan? Current dispatch progress will be discarded and automatic traffic updates will stop.";
+    if (!confirm(window.OptiI18n.t(prompt))) return;
     setBusy(true);
     DispatchMap.cancelPick();
     try {
-      await api(basePath(), { method: "DELETE" });
+      if (offline.online()) await api(basePath(), { method: "DELETE" });
+      if (offline.get()?.active?.session_id === session.session_id) await offline.clearActive(session.session_id);
     } catch (err) {
       eventLog(err.message, true);
       setBusy(false);
       return;
     }
+    storageAvailable = false;
+    offline.setBlocked(false);
     session = null;
     nextAutoAt = nextManualAt = 0;
     picking = false;
@@ -663,6 +777,26 @@ window.DynamicDispatch = (() => {
     );
     renderPlan(initial, false);
     notice("Simulation ended. Original delivery plan restored.");
+    applyConnectivity();
   };
-  return { setPlan, isActive: () => Boolean(session || busy) };
+  function restore(record) {
+    initial = record.plan;
+    storageAvailable = true;
+    orderPoint = trafficPoint = null;
+    render(offline.projected(record));
+    setBusy(false);
+    eventLog(offline.online()
+      ? "Saved dispatch opened. Checking server progress."
+      : "Saved dispatch opened offline. You can complete the next stops.");
+    if (offline.online()) sync(true);
+  }
+  function connectivityChanged() {
+    if (!session) return;
+    if (!offline.online()) {
+      DispatchMap.useOffline();
+      q("map-data-scope").textContent = "Offline · saved travel estimates; live traffic paused.";
+    }
+    if (!busy) vehicleControls();
+  }
+  return { setPlan, restore, connectivityChanged, isActive: () => Boolean(session || busy) };
 })();

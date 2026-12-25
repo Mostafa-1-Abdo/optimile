@@ -151,7 +151,10 @@ window.DispatchMap = (() => {
     }).observe(q("map"));
   }
   function setMode(mode, failed = false) {
+    if (mode === "street" && !window.OfflineDispatch?.online()) mode = "offline";
     setup();
+    if (activeMode === mode && preferredMode === mode && mode === "offline" &&
+        map.hasLayer(baseLayers) && !failed) return;
     activeMode = mode;
     preferredMode = mode;
     q("street-map").setAttribute("aria-pressed", String(mode === "street"));
@@ -319,6 +322,8 @@ window.DispatchMap = (() => {
         p.vehicle_origin ? p.vehicle : p.depot ? "Distribution depot" : p.id,
       ),
     );
+    if (!p.vehicle_origin && !p.depot)
+      detail.querySelector("strong").dataset.noTranslate = "";
     if (!p.depot) {
       detail.append(
         node(

@@ -379,6 +379,8 @@ def apply(state, previous, event, graph, artifacts, live_snapshot=None):
         if card is None or not card["schedule"]:
             raise ValueError("Choose a vehicle with a pending next stop.")
         row = card["schedule"][0]
+        if event.get("stop_id") is not None and event["stop_id"] != row["stop_id"]:
+            raise ValueError("Next delivery changed. Refresh before completing this stop.")
         o = draft["orders"][row["stop_id"]]
         if o["status"] != "pending":
             raise ValueError("Order has already been processed.")

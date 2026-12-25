@@ -76,7 +76,7 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 optimized = response.value.json()
                 assert optimized["dynamic_seed"]["prepared_id"]
                 wait_state("complete")
-                data = click_update("#dynamic-start", "/dynamic/start", "Dispatch started")
+                data = click_update("#dynamic-start", "/dynamic/start", "Dispatch saved")
                 assert page.locator("#dynamic-live").is_disabled()
                 assert page.locator("#dynamic-auto").is_disabled()
                 assert data["metrics"]["pending"] == 25
@@ -86,7 +86,7 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 v = next(v for v in data["fleet"] if v["pending"])
                 page.locator("#dynamic-vehicle").select_option(v["vehicle"])
                 first = v["schedule"][0]["stop_id"]
-                data = click_update("#dynamic-complete", "/event", "Stop completed")
+                data = click_update("#dynamic-complete", "/event", "Offline deliveries synchronized successfully")
                 assert first in data["completed"]
                 assert data["metrics"]["pending"] == 24
                 pos = next(x for x in data["stops"] if x["id"] == first)

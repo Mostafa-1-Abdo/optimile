@@ -4,9 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#101010" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/static/v2/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/static/v2/icon-192.png" />
     <title>OptiMile | Dispatch Intelligence</title>
     <link href="/static/v2/vendor/leaflet/leaflet.css" rel="stylesheet" />
     <link href="/static/v2/product.css" rel="stylesheet" />
+    <link href="/static/v2/rtl.css" rel="stylesheet" />
   </head>
   <body class="product">
     <header class="topbar">
@@ -34,6 +38,7 @@
           </button>
           <button id="help-link" type="button">Help</button>
         </nav>
+        <button id="language" type="button" class="language-switch" aria-label="Switch language">العربية</button>
         <button
           id="theme"
           class="theme-switch"
@@ -62,6 +67,16 @@
       </div>
     </header>
     <main class="product-main">
+      <aside id="offline-status" class="offline-status" data-connection="online" aria-label="Connection and device storage">
+        <div><span class="connection-dot" aria-hidden="true"></span>
+          <span id="offline-message" role="status">Online · preparing offline map…</span>
+          <small id="offline-count"></small></div>
+        <div class="offline-actions">
+          <button id="install-app" type="button" class="secondary" hidden>Install app</button>
+          <button id="offline-retry" type="button" class="secondary" hidden>Retry synchronization</button>
+          <button id="offline-export" type="button" class="secondary" hidden>Export offline progress</button>
+        </div>
+      </aside>
       <section id="planner" class="page">
         <div class="planner-layout">
           <section class="configuration">
@@ -774,6 +789,8 @@
             </p>
           </div>
         </div>
+        <h3>Offline dispatch</h3>
+        <p class="fine">Open the app online first, optimize and start a dispatch to save it on this device. Wait until the offline map is ready. You can install the app from your browser or add it to your home screen. While offline, view your saved route and complete the next stops. New optimization, added or cancelled orders and live traffic need a connection. Completed stops synchronize in order when you reconnect. If synchronization cannot be recovered, export your saved progress before returning to the planner. Device storage may be cleared by the browser; save only fictional demo stops on a device you trust.</p>
         <p class="fine">
           This local pilot uses simulated delivery data and static road
           estimates. Street tiles require internet and show road names, not live
@@ -814,6 +831,8 @@
       </form>
     </dialog>
     <script src="/static/v2/vendor/leaflet/leaflet.js" defer></script>
+    <script src="/static/v2/i18n.js" defer></script>
+    <script src="/static/v2/offline.js" defer></script>
     <script src="/static/v2/map.js" defer></script>
     <script src="/static/v2/saved.js" defer></script>
     <script src="/static/v2/app.js" defer></script>

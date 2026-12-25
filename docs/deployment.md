@@ -33,11 +33,26 @@ key as a **sealed, server-only variable** `OPTIMILE_TOMTOM_KEY`, set
 Without all three, the demo stays on static estimates. Manual refresh is
 disabled on hosted demos; all visitors share at most one set of eight probes
 per ten minutes and a persistent 960-probe cap per UTC month. Only timestamps
-and counts are written to disk, not provider data or credentials. Reserving
+and counts are written to the traffic ledger, not provider data or credentials. Reserving
 budget before requests prevents restarts and failed calls from refunding quota.
 The provider's own free-account safeguards remain essential. Local behavior is unchanged. Public demo visitors should use fictional data
 only; there is no login, durable database, or production-grade tenant isolation.
-Active dispatches are volatile and may reset after restart/sleep. The OSM
+Active dispatch sessions remain in volatile memory. Browser-local offline
+dispatches can recover from restart/sleep using a signed checkpoint valid for
+72 hours. Only a generated private signing key (`.dispatch-recovery.key`,
+32 bytes) is persisted alongside the traffic ledger, not delivery records.
+Do not remove this key while users have an active offline dispatch. If there
+is no writable persistent runtime directory, in-process recovery works but
+restart may invalidate the checkpoint; the browser retains exportable local
+progress in either case. Recovery tokens are bearer credentials bound to the
+original signed state; current live revisions cannot be overwritten by older
+tokens. Authentication, permanent anti-replay after complete server-state loss,
+and multi-device collaboration are outside this simulation pilot's scope.
+Dispatch API responses are marked no-store; the service worker caches only
+the versioned app shell, public catalog and bundled Cairo basemap. When
+changing shell assets, bump the cache version in `src/serving/v2_web/sw.js`.
+The service worker installs the entire new shell before activating it.
+The OSM
 cartography is attributed to OpenStreetMap contributors under ODbL 1.0;
 no real courier performance or complete traffic coverage is claimed.
 

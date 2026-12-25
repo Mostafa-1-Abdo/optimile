@@ -36,10 +36,28 @@ For public hosting, see the [Docker deployment guide](docs/deployment.md).
 - **Create a dispatch:** select demo deliveries, import a CSV, or place a depot and stops on the map. Edit parcel quantities, volumes and delivery windows.
 - **Plan an open route:** optimize one or multiple vehicles, including individual capacity limits and optional hard delivery windows.
 - **Inspect routes:** labelled Cairo street map with pan, zoom, fit-to-route, numbered stop popups, per-vehicle filtering and an optional simulated-driver comparison for demo routes.
-- **Use it offline:** bundled named OpenStreetMap cartography works without external map requests. An optional online Street layer requests visible OSM tiles where network access is available. Custom inputs default to offline.
+- **Use it offline:** install the web app on HTTPS/localhost, save a planned or active dispatch on this device, view the cached named Cairo map and complete the next delivery without a connection. Queued completions synchronize in order after reconnection. New optimization, order changes and live traffic require connectivity.
 - **Review dispatch:** estimated driving time, completion, per-stop arrival clock times, service/waiting time, late-window diagnostics, optional time-cost assumptions, CSV and JSON export, and optional saved plans stored only in your current browser.
 - **Manage dispatch:** complete deliveries, add or cancel orders, and replan remaining stops from checkpoints; optional sampled live traffic refreshes automatically.
-- **Appearance:** light and dark modes. Research metrics are deliberately absent from the normal dispatch interface; the separate local `/research` page is intended for experimentation.
+- **Appearance:** English/Arabic (RTL) and light/dark modes. Research metrics are deliberately absent from the normal dispatch interface; the separate local `/research` page is intended for experimentation.
+
+### Offline workflow (simulation)
+
+Open the site online, wait until the offline map is ready, and optimize a route.
+Start dispatch before disconnecting if you want to complete deliveries. A supported
+browser can install OptiMile or add it to your home screen. Reopen the app without
+internet to see the cached central Cairo map, schedule and saved checkpoint; each
+completed stop advances the vehicle along its existing route, not a fresh solve.
+
+One active dispatch is stored on this browser/device. Reconnect to sync those
+completions in order, with exact stop identity and revision checks. A signed
+server checkpoint supports recovery after a server restart for up to 72 hours
+when the host retains its private signing key. If recovery or reconciliation
+fails, the local progress remains available; export it before discarding.
+Browser storage can be cleared or evicted, and multiple tabs must not overwrite
+each other's progress. This is **not** authenticated, cross-device or proof-of-delivery
+tracking. Use fictional stops in the public demo. No actual field validation,
+offline route optimization, or offline live traffic is claimed.
 
 ## Project organization
 
@@ -61,7 +79,7 @@ The V2 branch contains only V2 application, training and research code. V1 noteb
 - `requirements-training.txt`: optional dataset generation, training and MLflow.
 - `requirements-rl.txt`: optional full experiment / PPO environment.
 
-For an existing environment use `python -m pip install -r requirements.txt`. See [examples](examples/README.md) for a ready-to-import Cairo CSV.
+For an existing environment use `python -m pip install -r requirements.txt`. For optional browser acceptance, install Playwright and a Chromium browser, then run `python scripts/check_offline_browser.py` against the local V2 bundle. See [examples](examples/README.md) for a ready-to-import Cairo CSV.
 
 ## Evidence and next step
 

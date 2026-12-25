@@ -52,16 +52,26 @@ let catalog = null,
   plannerManualAt = 0;
 const plannerReceivedAt = new WeakMap();
 async function api(path, options = {}) {
-  const res = await fetch(path, options);
-  const body = await res.json();
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch (error) {
+    OfflineDispatch.setReachable(false);
+    throw Object.assign(Error("Network connection unavailable."), { network: true });
+  }
+  let body;
+  try { body = await res.json(); }
+  catch {
+    const message = res.ok ? "Invalid server response." : "Server temporarily unavailable.";
+    throw Object.assign(Error(message), {status: res.status});
+  }
   if (!res.ok)
-    throw Error(
-      typeof body.detail === "string"
-        ? body.detail
-        : JSON.stringify(body.detail),
-    );
+    throw Object.assign(Error(typeof body.detail === "string"
+      ? body.detail : JSON.stringify(body.detail)), {status: res.status});
+  OfflineDispatch.setReachable(true);
   return body;
 }
+
 function notice(text, error = false) {
   q("notice").textContent = text;
   q("notice").classList.toggle("error", error);
@@ -255,8 +265,14 @@ function setKPIs(values) {
     .querySelectorAll("strong")
     .forEach((n, i) => (n.textContent = values[i] ?? "—"));
 }
-function renderPlan(data, animate = false, preserveView = false) {
+function renderPlan(data, animate = false, preserveView = false, saveOffline = true) {
   last = data;
+  if (saveOffline && data.status === "feasible") {
+    OfflineDispatch.storePlan(data, catalog).catch(() => {
+      // Online planning remains usable even when browser storage is disabled.
+      notice("Route is ready, but this device could not save it for offline use.", true);
+    });
+  }
   const trafficControl = data.traffic_control;
   if (!plannerReceivedAt.has(data)) plannerReceivedAt.set(data, Date.now());
   const checkedAt = plannerReceivedAt.get(data);
@@ -456,6 +472,7 @@ function controls() {
 }
 function discardPlan() {
   window.DynamicDispatch?.setPlan(null);
+  if (last && !window.DynamicDispatch?.isActive()) OfflineDispatch.clearPlan().catch(() => {});
   requestGeneration++;
   last = null;
   plannerRequest = null;
@@ -681,7 +698,7 @@ q("edit-draft").onclick = beginDraft;
 q("clear-draft").onclick = () => {
   if (
     (draftDepot || draftStops.length) &&
-    !confirm("Clear the current unsaved delivery draft?")
+    !confirm(window.OptiI18n.t("Clear the current unsaved delivery draft?"))
   )
     return;
   draftDepot = null;
@@ -703,6 +720,7 @@ function customInput() {
   };
 }
 async function refreshPreview() {
+  if (!OfflineDispatch.online()) return;
   const mode = q("input-mode").value;
   if (mode === "manual") return;
   discardPlan();
@@ -941,6 +959,10 @@ q("capacity").oninput = () => {
 };
 q("plan-form").onsubmit = async (e) => {
   e.preventDefault();
+  if (!OfflineDispatch.online()) {
+    notice("Connect to the internet to optimize a new route.", true);
+    return;
+  }
   const ticket = ++requestGeneration;
   isSolving = true;
   plannerRequest = null;
@@ -1054,13 +1076,17 @@ function plannerTrafficControls() {
   const active = Boolean(
     plannerRequest && last?.status === "feasible" && control?.available,
   );
-  button.hidden = !active || control?.manual_refresh_allowed === false;
+  button.hidden = !active || control?.manual_refresh_allowed === false || !OfflineDispatch.online();
   const seconds = Math.max(0, Math.ceil((plannerManualAt - Date.now()) / 1000));
   button.disabled =
     isSolving || !active || control?.quota_exhausted || seconds > 0;
   button.textContent =
     seconds > 0 && active ? "Refresh in " + seconds + "s" : "Refresh now";
   let scope = "Central Cairo · Simulation estimates · Static roads";
+  if (!OfflineDispatch.online()) {
+    q("map-data-scope").textContent = "Offline · saved travel estimates; live traffic paused.";
+    return;
+  }
   if (live) {
     scope =
       (plannerRequest ? "TomTom snapshot" : "Previous TomTom snapshot") +
@@ -1082,11 +1108,13 @@ function plannerTrafficControls() {
   }
   if (active && control.error) scope += " · Last update failed";
   if (active && control.quota_exhausted) scope += " · Refresh limit reached";
-  if (q("map-data-scope").textContent !== scope)
+  if (q("map-data-scope").textContent !== scope &&
+      q("map-data-scope").textContent !== window.OptiI18n.t(scope))
     q("map-data-scope").textContent = scope;
 }
 async function refreshPlannerTraffic(force = false) {
   if (
+    !OfflineDispatch.online() ||
     !plannerRequest ||
     !last ||
     isSolving ||
@@ -1155,6 +1183,7 @@ async function refreshPlannerTraffic(force = false) {
 q("planner-traffic-refresh").onclick = () => refreshPlannerTraffic(true);
 function plannerTrafficTick() {
   if (
+    !OfflineDispatch.online() ||
     window.DynamicDispatch?.isActive() ||
     q("planner").hidden ||
     document.visibilityState !== "visible"
@@ -1251,7 +1280,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && fauxFullscreen) q("fullscreen").click();
 });
 
-SavedDispatches.init((data) => {
+function openSavedPlan(data, saveOffline = true) {
   requestGeneration++;
   plannerRequest = null;
   previewData = null;
@@ -1293,41 +1322,87 @@ SavedDispatches.init((data) => {
     catalog?.routing_bounds,
     data.input_kind !== "simulation",
   );
-  renderPlan(data);
+  renderPlan(data, false, false, saveOffline);
   notice(
     "Saved dispatch restored · select a new input to calculate another plan",
   );
   window.scrollTo({ top: 0, behavior: "smooth" });
-}, notice);
+}
+SavedDispatches.init(openSavedPlan, notice);
 q("saved-link").onclick = () => showPage("saved");
 q("help-link").onclick = () => showPage("help");
 navButtons[0].onclick = () => showPage("planner");
-(async () => {
+function applyConnectivity() {
+  const connected = OfflineDispatch.online();
+  if (!connected) DispatchMap.useOffline();
+  if (window.DynamicDispatch?.isActive()) {
+    window.DynamicDispatch.connectivityChanged();
+    return;
+  }
+  q("plan-form").inert = !connected || isSolving;
+  q("dynamic-start").disabled = !connected || isSolving;
+  if (!connected) q("run").disabled = true;
+  else if (!isSolving)
+    q("run").disabled = !catalog?.health.ready ||
+      (q("input-mode").value === "manual" && (!draftDepot || !draftStops.length)) ||
+      (q("input-mode").value === "custom" && !customCSV);
+  plannerTrafficControls();
+}
+let bootstrapBusy = false;
+async function bootstrap() {
+  if (bootstrapBusy) return;
+  bootstrapBusy = true;
+  let saved = null;
+  try { saved = await OfflineDispatch.load(); } catch { /* unavailable storage */ }
   try {
     catalog = await api("/api/v2/dispatch/catalog");
+  } catch (error) {
+    catalog = saved?.catalog || null;
+    if (!catalog && !saved?.plan)
+      notice("Connect to the internet to plan your first dispatch.", true);
+  }
+  if (catalog) {
     if (catalog.public_demo)
       q("planner-subtitle").textContent = "Public demo · use fictional stops only. Do not enter customer addresses.";
     q("route").replaceChildren();
     for (const [index, route] of catalog.routes.entries()) {
-      const option = el(
-        "option",
-        null,
-        `Cairo demo ${String(index + 1).padStart(2, "0")} · ${route.stops} stops`,
-      );
+      const option = el("option", null,
+        `Cairo demo ${String(index + 1).padStart(2, "0")} · ${route.stops} stops`);
       option.value = route.id;
       q("route").append(option);
     }
     renderRouteInfo();
     controls();
     q("run").disabled = !catalog.health.ready;
-    notice(
-      catalog.health.ready
-        ? "Ready to plan."
-        : "Missing trained artifacts. Extract the complete V2 bundle.",
-      !catalog.health.ready,
-    );
-    refreshPreview();
-  } catch (e) {
-    notice(e.message, true);
+    notice(catalog.health.ready ? "Ready to plan."
+      : "Missing trained artifacts. Extract the complete V2 bundle.", !catalog.health.ready);
   }
-})();
+  try {
+    if (saved?.plan) {
+      openSavedPlan(saved.plan, false);
+      if (saved.active) window.DynamicDispatch.restore(saved);
+      else notice("Saved route opened from this device. Connect to start a dispatch.");
+    } else if (OfflineDispatch.online() && catalog) {
+      await refreshPreview();
+    }
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    bootstrapBusy = false;
+    applyConnectivity();
+    OfflineDispatch.updateStatus();
+  }
+}
+window.addEventListener("offline", applyConnectivity);
+window.addEventListener("optimile-connectivity-change", applyConnectivity);
+window.addEventListener("online", () => {
+  if (!catalog && !window.DynamicDispatch?.isActive()) bootstrap();
+  else applyConnectivity();
+});
+q("offline-retry").addEventListener("click", () => {
+  if (window.DynamicDispatch?.isActive()) return;
+  OfflineDispatch.setReachable(navigator.onLine);
+  if (!catalog) bootstrap();
+  else applyConnectivity();
+});
+bootstrap();

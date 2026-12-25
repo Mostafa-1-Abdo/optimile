@@ -116,7 +116,7 @@ window.SavedDispatches = (() => {
       remove.type = "button";
       open.onclick = () => onOpen(structuredClone(item.payload));
       remove.onclick = () => {
-        if (confirm(`Delete "${item.label}" from this browser?`)) {
+        if (confirm(window.OptiI18n.t(`Delete "${item.label}" from this browser?`))) {
           try {
             write(read().filter((x) => x.id !== item.id));
             onNotice("Saved dispatch removed.");

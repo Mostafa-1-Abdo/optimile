@@ -27,6 +27,17 @@ _DEMO_SLOT = Lock()
 
 
 @app.middleware("http")
+async def prevent_dispatch_cache(request: HTTPRequest, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if (path.startswith("/api/v2/dynamic/") or path in
+            {"/api/v2/plan", "/api/v2/custom-plan", "/api/v2/dispatch/custom-preview"}):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+@app.middleware("http")
 async def limit_public_demo(request: HTTPRequest, call_next):
     if not public_demo_mode() or request.method != "POST":
         return await call_next(request)
@@ -724,6 +735,11 @@ def research_home():
     return FileResponse(WEB / "research.html")
 
 
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(WEB / "sw.js", media_type="application/javascript", headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+
 @app.get("/")
 def home():
     return FileResponse(WEB / "index.html")
@@ -735,4 +751,7 @@ app.mount("/static/v2", StaticFiles(directory=WEB, check_dir=False), name="v2-we
 register_dynamic_routes(app, artifact_dir, lambda: _graph(
     str(data_root() / "cairo_osm_road_graph_odbl.npz"),
     (data_root() / "cairo_osm_road_graph_odbl.npz").stat().st_mtime_ns,
-), cache=LIVE_TRAFFIC_CACHE, prepared=PREPARED_DISPATCHES)
+), cache=LIVE_TRAFFIC_CACHE, prepared=PREPARED_DISPATCHES,
+    checkpoint_key_path=lambda: (Path(os.environ["OPTIMILE_TRAFFIC_BUDGET_PATH"]).parent
+        if os.environ.get("OPTIMILE_TRAFFIC_BUDGET_PATH") else artifact_dir().parent
+    ) / ".dispatch-recovery.key")

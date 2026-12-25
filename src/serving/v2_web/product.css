@@ -1658,3 +1658,18 @@ body.map-expanded {
   color: var(--muted);
   opacity: 0.8;
 }
+
+/* Keep device/network state separate from the route KPIs. */
+.offline-status { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px;
+  justify-content:space-between; padding:10px 0; margin-bottom:10px; color:var(--muted);
+  border-bottom:1px solid var(--line); font-size:12px; }
+.offline-status > div:first-child { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.connection-dot { width:8px; height:8px; border-radius:50%; background:#24986d; flex:none; }
+.offline-status[data-connection="offline"] .connection-dot,
+.offline-status[data-connection="pending"] .connection-dot { background:#df8a23; }
+.offline-status[data-connection="blocked"] .connection-dot { background:var(--danger); }
+.offline-status[data-connection="offline"], .offline-status[data-connection="blocked"] { color:var(--text); }
+.offline-status small { color:#df8a23; font-weight:600; }
+.offline-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.offline-actions button { min-height:32px; padding:5px 10px; font-size:12px; }
+@media(max-width:640px) { .offline-status { gap:8px; } .offline-status small { font-size:11px; } }

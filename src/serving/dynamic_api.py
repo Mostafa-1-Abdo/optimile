@@ -1,4 +1,4 @@
-"""Local-only dynamic dispatch session API; bounded volatile memory, no cloud sync."""
+"""Local-only dynamic dispatch session API; bounded memory with signed, browser-held recovery."""
 from __future__ import annotations
 
 import secrets
@@ -12,11 +12,17 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.simulation import dynamic, traffic
+from .dispatch_checkpoint import CheckpointCodec, MAX_TOKEN
 
 
 class StartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     seed: dict[str, Any]
+
+
+class ResumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    checkpoint: str = Field(min_length=48, max_length=MAX_TOKEN)
 
 
 class NewStop(BaseModel):
@@ -87,9 +93,17 @@ class PreparedDispatchStore:
             return deepcopy(result)
 
 
-def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepared=None):
+def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepared=None, checkpoint_key_path=None):
     sessions = {}
+    ended = {}
+    codec = None
     lock = RLock()
+
+    def checkpoint_codec():
+        nonlocal codec
+        if codec is None:
+            codec = CheckpointCodec(checkpoint_key_path() if checkpoint_key_path else None)
+        return codec
     ttl = 7200
     refresh_interval = 600  # seconds, server-enforced; UI sends a local tick
     cache = cache or traffic.LiveTrafficCache(clock=lambda: monotonic())
@@ -99,6 +113,9 @@ def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepar
 
     def cleanup():
         now = monotonic()
+        for key in list(ended):
+            if now - ended[key] > 72 * 3600:
+                ended.pop(key)
         for key in list(sessions):
             if now - sessions[key]["touched"] > ttl or now - sessions[key]["created"] > 4 * 3600:
                 sessions.pop(key)
@@ -107,13 +124,17 @@ def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepar
         cleanup()
         item = sessions.get(session_id)
         if item is None:
-            raise HTTPException(404, "Dispatch session expired or the server restarted. Start a new simulation.")
+            raise HTTPException(404, "Dispatch session expired or the server restarted. Restore your saved checkpoint.")
         item["touched"] = monotonic()
         return item
 
     def response(session_id, item):
         control = cache.status()
+        if item.get("checkpoint_revision") != item["result"]["revision"] or not item.get("checkpoint"):
+            item["checkpoint"] = checkpoint_codec().issue(session_id, item)
+            item["checkpoint_revision"] = item["result"]["revision"]
         return {**item["result"], "session_id": session_id, "live_available": live_available(),
+                "checkpoint": item["checkpoint"], "checkpoint_persistent": checkpoint_codec().persistent,
                 "auto_live": item["auto_live"],
                 "next_refresh_seconds": max(0, round(item["next_auto_at"] - monotonic())) if item["auto_live"] else None,
                 "manual_refresh_seconds": control["manual_refresh_seconds"],
@@ -153,6 +174,33 @@ def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepar
                     "auto_live": auto and not control["quota_exhausted"],
                     "next_auto_at": monotonic() + (control["next_refresh_seconds"] or refresh_interval),
                     "auto_error": start_warning}
+            sessions[sid] = item
+            return response(sid, item)
+
+    @app.post("/api/v2/dynamic/resume")
+    def resume_dispatch(payload: ResumeRequest):
+        with lock:
+            cleanup()
+            try:
+                recovered = checkpoint_codec().restore(payload.checkpoint)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            sid = recovered["sid"]
+            if sid in ended:
+                raise HTTPException(409, "This dispatch was ended. Export your offline progress.")
+            if sid in sessions:
+                # Never overwrite an already-active newer revision.
+                return response(sid, get_session(sid))
+            if len(sessions) >= 12:
+                raise HTTPException(429, "Too many active local dispatches. Try again shortly.")
+            control = cache.status()
+            auto = recovered["auto_live"] and live_available() and not control["quota_exhausted"]
+            item = {"state": recovered["state"], "result": recovered["result"],
+                    "touched": monotonic(), "created": monotonic(), "auto_live": auto,
+                    "next_auto_at": monotonic() + (control["next_refresh_seconds"] or 0),
+                    "auto_error": None}
+            # Snapshot timing/geometry remain historical until a successful update.
+            item["result"]["recovered_checkpoint"] = True
             sessions[sid] = item
             return response(sid, item)
 
@@ -208,6 +256,7 @@ def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepar
                     item["next_auto_at"] = monotonic() + refresh_interval
                 raise HTTPException(422, str(exc)) from exc
             item.update(state=state, result=result)
+            item.pop("checkpoint_revision", None)
             if requested == "traffic_auto_on":
                 item["auto_live"] = not cache.status()["quota_exhausted"]
             if event["kind"] in ("traffic_sim", "traffic_clear"):
@@ -226,5 +275,9 @@ def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepar
     @app.delete("/api/v2/dynamic/{session_id}")
     def end_dispatch(session_id: str):
         with lock:
-            sessions.pop(session_id, None)
+            if sessions.pop(session_id, None) is not None:
+                # Stop replay of explicitly ended sessions during this process.
+                ended[session_id] = monotonic()
+                while len(ended) > 256:
+                    ended.pop(next(iter(ended)))
             return {"ended": True}
