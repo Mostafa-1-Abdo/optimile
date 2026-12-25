@@ -6,6 +6,7 @@ provider traffic calls, or physical movement are required.
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 from pathlib import Path
 import subprocess
@@ -55,7 +56,11 @@ def check(chromium_path=None, port=8786):
                 issues, posts = [], []
                 page.on("pageerror", lambda error: issues.append(str(error)))
                 page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
-                page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
+                # A deterministic mocked online tile keeps the Street layer available
+                # without transmitting location or requesting external services.
+                tile = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN49voDAAV8AsKYqwbEAAAAAElFTkSuQmCC")
+                page.route("https://tile.openstreetmap.org/**",
+                           lambda r: r.fulfill(status=200, content_type="image/png", body=tile))
                 page.goto(address, wait_until="domcontentloaded")
                 page.wait_for_function("OfflineDispatch.ready && !!navigator.serviceWorker.controller && !document.querySelector('#run').disabled", timeout=90000)
                 assert page.locator("#gps-card").is_hidden()
@@ -90,10 +95,12 @@ def check(chromium_path=None, port=8786):
                     return float(result[0]) * (1000 if result[1]=="km" else 1)
 
                 position(fixture["start"])
+                page.locator("#street-map").click()
+                assert page.locator("#map-wrap").get_attribute("data-mode") == "street"
                 page.locator("#gps-toggle").click()
                 state("matched")
                 assert page.locator(".gps-position-marker").count() == 1
-                assert page.locator("#map-wrap").get_attribute("data-mode") == "offline"
+                assert page.locator("#map-wrap").get_attribute("data-mode") == "street"
                 original = distance()
                 before = len(posts)
                 page.wait_for_timeout(1100)
@@ -112,6 +119,7 @@ def check(chromium_path=None, port=8786):
                 assert distance() == after, "Off-route fix consumed progress"
                 # The real service worker and browser offline mode are active.
                 context.set_offline(True)
+                page.wait_for_function("document.querySelector('#map-wrap').dataset.mode === 'offline'")
                 page.wait_for_timeout(1100)
                 position(fixture["third"])
                 state("matched")
@@ -135,6 +143,16 @@ def check(chromium_path=None, port=8786):
                 page.locator("#gps-toggle").click()
                 state("idle")
                 assert page.locator(".gps-position-marker").count() == 0
+                # Restarting GPS must also respect a manually chosen Offline layer.
+                context.set_offline(False)
+                page.wait_for_function("OfflineDispatch.online()")
+                page.locator("#offline-map").click()
+                page.locator("#gps-toggle").click()
+                state("matched")
+                assert page.locator("#map-wrap").get_attribute("data-mode") == "offline"
+                page.locator("#gps-toggle").click()
+                state("idle")
+                context.set_offline(True)
                 # Reload while offline: dispatch remains, GPS must be opt-in
                 # every page load; no last fix persisted.
                 page.reload(wait_until="domcontentloaded")
@@ -151,7 +169,7 @@ def check(chromium_path=None, port=8786):
                 assert page.locator("#dynamic-complete").is_enabled()
                 assert not issues, issues
                 browser.close()
-            print("PASS: foreground GPS, route progress, off-route/low-accuracy hold, offline fix, RTL/fullscreen, no GPS POST, opt-in after reload, denied permission.")
+            print("PASS: Street/Offline selection, connectivity fallback, foreground GPS, route progress, off-route/low-accuracy hold, offline fix, RTL/fullscreen, no GPS POST, opt-in after reload, denied permission.")
         finally:
             server.terminate()
             try:

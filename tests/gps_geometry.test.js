@@ -52,3 +52,38 @@ test("reject mismatched boundaries and tolerate coincident next stops",()=>{
   assert.equal(g.project(p,fix(31.25,30.05)).along,0);
   assert.equal(g.remaining(p,0).totalDrive,360);
 });
+
+test("Start GPS preserves either selected map layer",()=>{
+  const vm = require("node:vm"), fs = require("node:fs");
+  const source = fs.readFileSync(require.resolve("../src/serving/v2_web/gps.js"),"utf8");
+  for (const chosen of ["street","offline"]) {
+    const elements = new Map();
+    const el = id => {
+      if (!elements.has(id)) elements.set(id,{
+        hidden:false,dataset:{},setAttribute(){},
+        closest(){return {classList:{toggle(){}}};}
+      });
+      return elements.get(id);
+    };
+    let mode=chosen, selected, watchCount=0;
+    const window={isSecureContext:true,addEventListener(){}};
+    vm.runInNewContext(source,{
+      window, document:{getElementById:el,visibilityState:"visible",addEventListener(){}},
+      navigator:{geolocation:{watchPosition(){watchCount++;return 1;},clearWatch(){}}},
+      DispatchMap:{setGPS(){},selectVehicle(v){selected=v;},useOffline(){mode="offline";}},
+      setInterval(){}
+    });
+    const r={...route([[31.25,30.05],[31.251,30.05]]),vehicle:"V1"};
+    window.GPSNavigation.setDispatch({
+      session_id:"fixture",map:{paths:[r]},
+      fleet:[{vehicle:"V1",schedule:schedule.slice(0,1)}]
+    },"V1");
+    el("gps-toggle").onclick();
+    assert.equal(mode,chosen);
+    assert.equal(selected,"V1");
+    assert.equal(watchCount,1);
+    assert.equal(el("gps-card").dataset.state,"waiting");
+    el("gps-toggle").onclick();
+    assert.equal(mode,chosen);
+  }
+});

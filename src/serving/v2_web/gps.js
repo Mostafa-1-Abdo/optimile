@@ -185,9 +185,9 @@ if (typeof window !== "undefined") window.GPSNavigation = (() => {
     if (enabled) { stop(); return; }
     if (!plan) return;
     enabled = true; following = true; last = null; fix = null;
-    // Use bundled roads while following so moving the viewport does not
-    // automatically request third-party street tiles around the phone.
-    DispatchMap.useOffline(); DispatchMap.selectVehicle(vehicle);
+    // Honor the selected basemap. The existing connectivity/tile-error
+    // handlers fall back to bundled roads when the street layer is unavailable.
+    DispatchMap.selectVehicle(vehicle);
     startWatch();
   };
   $("gps-follow").onclick = () => { following = !following; paint(); };

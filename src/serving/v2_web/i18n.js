@@ -75,7 +75,7 @@ Route remaining|المسافة المتبقية للمسار
 Remaining drive estimate|وقت القيادة المتبقي تقديريًا
 GPS accuracy|دقة GPS
 <1 min|أقل من دقيقة
-Uses your position only on this device while the app is visible. Estimated driving time, not turn-by-turn directions. Stop safely before using the screen.|يُستخدم موقعك على هذا الجهاز فقط أثناء ظهور التطبيق. الوقت تقديري ولا توجد تعليمات انعطاف. توقف في مكان آمن قبل استخدام الشاشة.
+GPS fixes stay on this device while the app is visible. Street map tiles reveal the map viewport to OpenStreetMap; choose Offline to avoid tile requests. Estimated driving time, not turn-by-turn directions. Stop safely before using the screen.|تبقى إحداثيات GPS على هذا الجهاز أثناء ظهور التطبيق. ترسل خريطة الشوارع المنطقة المعروضة إلى OpenStreetMap؛ اختر الخريطة دون إنترنت لتجنب طلبات البلاطات. الوقت تقديري ولا توجد تعليمات انعطاف. توقف في مكان آمن قبل استخدام الشاشة.
 Simulation · Static road estimates|محاكاة · تقديرات طرق ثابتة
 Vehicle|المركبة
 Complete next stop|إكمال النقطة التالية
