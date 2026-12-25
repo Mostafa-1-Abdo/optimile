@@ -16,6 +16,14 @@
   [Live demo](https://optimile.streamlit.app) · [Quickstart](#quickstart) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
 </div>
 
+## V2 · Egyptian road-grounded simulation pilot
+
+The V2 development branch adds a separate Cairo synthetic experiment, local dispatch web dashboard, CSV input, multi-vehicle routing, hard time windows, and a static OpenStreetMap road map. The V1 original and live deployment remain unchanged.
+
+**[Start OptiMile V2 locally →](docs/v2-simulation.md)** · Use the separately distributed trusted V2 bundle.
+
+The selected pilot strategy uses LinearSVR, Lasso and OR-Tools. The navigation, model and routing evidence below this section describes the original V1 project; V2's experiments are separately recorded in the bundle. V2 is a synthetic pilot, not validated Egyptian company operations.
+
 ## Overview
 
 OptiMile is a route-intelligence research system for single-vehicle last-mile delivery. Distance alone is not a reliable measure of travel duration, and choosing a good sequence becomes difficult as the number of stops grows. OptiMile combines supervised learning, reinforcement learning and asymmetric local search to produce an ordered delivery itinerary.

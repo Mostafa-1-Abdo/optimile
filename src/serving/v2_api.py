@@ -1,6 +1,7 @@
 """Local V2 inference API with explicit trusted model directory; separate from V1."""
 from __future__ import annotations
 import os
+import importlib.util
 from pathlib import Path
 from typing import Any
 from fastapi import FastAPI,HTTPException
@@ -17,7 +18,8 @@ def artifact_dir():
 def health():
     root=artifact_dir();required=['tier1/best_model.joblib','tier2/best_model.joblib','tier3/best_strategy.json']
     missing=[p for p in required if not (root/p).is_file()]
-    return {'ready':not missing,'missing':missing,'scope':'simulation-trained pilot; presence check, not accuracy verification'}
+    ppo_ready=importlib.util.find_spec('torch') is not None and ((root/'tier3'/'ppo_candidate'/'tier3_ppo_policy.pt').is_file() or (root/'tier3'/'tier3_ppo_policy.pt').is_file())
+    return {'ready':not missing,'missing':missing,'ppo_ready':ppo_ready,'scope':'simulation-trained pilot; presence check, not accuracy verification'}
 
 class Request(BaseModel):
     model_config=ConfigDict(extra='forbid')
