@@ -43,7 +43,7 @@ def solve_time_windows(manifest: RouteManifest, matrix: TravelMatrix, *,
     milliseconds=[math.ceil(x*1000) for x in services]
     window_ms=[None if b is None else (math.ceil(b[0]*1000),math.floor(b[1]*1000)) for b in bounds]
     base={'route_id':manifest.route_id,'matrix_source_kind':matrix.source_kind,'matrix_source_name':matrix.source_name,
-          'time_limit_seconds':time_limit_seconds,'assumed_service_seconds':fallback,
+          'time_limit_seconds':time_limit_seconds,'assumed_service_seconds':fallback,'enforce_windows':True,
           'scope':'Single vehicle, static open route; hard service-start windows, planned service. Minimizes estimated drive time, not measured savings.'}
     if any(b is not None and b[0]>b[1] for b in window_ms):
         return {**base,'status':'no_solution_found','reason':'A deadline precedes earliest service start at millisecond resolution.'}
@@ -80,5 +80,5 @@ def solve_time_windows(manifest: RouteManifest, matrix: TravelMatrix, *,
     diagnostic=evaluate_schedule(manifest,matrix,nodes,assumed_service_seconds=fallback)
     if diagnostic['window_feasible'] is not True:
         raise RuntimeError('Solver candidate failed independent original-cost schedule verification.')
-    return {**base,'status':'feasible','sequence':nodes,'schedule':diagnostic,
+    return {**base,'status':'feasible','sequence':nodes,'drive_seconds':diagnostic['drive_seconds'],'schedule':diagnostic,
             'optimality':'Not certified; time-limited heuristic.'}

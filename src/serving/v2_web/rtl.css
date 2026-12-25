@@ -53,9 +53,7 @@
 :root[dir="rtl"] .fleet-stepper { direction: ltr; }
 :root[dir="rtl"] .fleet-stepper input { text-align: center; }
 :root[dir="rtl"] .primary span[aria-hidden="true"],
-:root[dir="rtl"] #run > span,
-:root[dir="rtl"] #dynamic-start span[aria-hidden="true"],
-:root[dir="rtl"] #manifest-link span[aria-hidden="true"] {
+:root[dir="rtl"] #run > span {
   display: inline-block;
   transform: scaleX(-1);
 }

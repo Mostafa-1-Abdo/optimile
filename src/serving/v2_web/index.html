@@ -233,7 +233,7 @@
                 <input id="windows" type="checkbox" />
                 <span>
                   Enforce delivery time windows
-                  <small>On: service must start within each window; waiting is allowed. Off: arrival estimates only.</small>
+                  <small id="windows-hint">Off: arrival estimates only.</small>
                 </span>
               </label>
               <button id="run" class="primary" type="submit" disabled>
@@ -576,15 +576,15 @@
                   class="secondary"
                   hidden
                 >
-                  Start dispatch <span aria-hidden="true">→</span>
+                  Start dispatch
                 </button>
                 <button
                   id="manifest-link"
                   type="button"
-                  class="text-button"
+                  class="secondary"
                   hidden
                 >
-                  Delivery schedule <span aria-hidden="true">→</span>
+                  Delivery schedule
                 </button>
               </div>
             </div>

@@ -3,7 +3,7 @@
  */
 "use strict";
 // Bump this version whenever the app shell or bundled map changes.
-const CACHE = "optimile-shell-v2-20261225-3";
+const CACHE = "optimile-shell-v2-20261225-4";
 const ROOT = "/static/v2/";
 const SHELL = ["/", "/brand/logo-dark.png", "/brand/logo-light.png",
   ROOT + "manifest.webmanifest", ROOT + "icon-192.png", ROOT + "icon-512.png",

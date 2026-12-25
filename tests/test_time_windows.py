@@ -22,6 +22,14 @@ class TimeWindowsTests(unittest.TestCase):
         self.assertEqual(report['sequence'],['D','B','A'])
         self.assertTrue(report['schedule']['window_feasible'])
         self.assertEqual(report['schedule']['drive_seconds'],40)
+        # The planner and traffic-stabilization path share this exact value.
+        self.assertEqual(report['drive_seconds'],40)
+        self.assertTrue(report['enforce_windows'])
+        from src.simulation.predictor import stabilize_plan
+        stable = stabilize_plan(self.manifest,self.matrix,report,None,True,
+                                {'Vehicle 1':report['sequence']})
+        self.assertEqual(stable['drive_seconds'],stable['schedule']['drive_seconds'])
+        self.assertEqual(stable['sequence'],report['sequence'])
 
     @unittest.skipUnless(HAS_ORTOOLS,'optional OR-Tools dependency')
     def test_impossible_deadline_reports_no_solution_not_claiming_proof(self):

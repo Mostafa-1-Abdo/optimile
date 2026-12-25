@@ -46,7 +46,8 @@ Automatic|تلقائية
 Leave blank to estimate capacity automatically from parcel volumes.|اترك الحقل فارغًا لتقدير السعة تلقائيًا من أحجام الطرود.
 Different vehicle capacities|سعات مختلفة للمركبات
 Enforce delivery time windows|الالتزام بالنوافذ الزمنية للتوصيل
-On: service must start within each window; waiting is allowed. Off: arrival estimates only.|عند التفعيل: يجب بدء التسليم داخل كل نافذة زمنية، ويُسمح بالانتظار. عند الإيقاف: تقديرات الوصول فقط.
+On: start service in window; wait if early.|مفعّل: يبدأ التسليم داخل النافذة؛ الانتظار مسموح.
+Off: arrival estimates only.|غير مفعّل: تقديرات الوصول فقط.
 Optimize routes|تحسين المسارات
 Dispatch controls|أدوات إدارة التوصيل
 Simulation in progress|المحاكاة قيد التشغيل

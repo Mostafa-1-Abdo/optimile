@@ -324,7 +324,7 @@ function renderPlan(data, animate = false, preserveView = false, saveOffline = t
     return;
   }
   const routes = data.routes,
-    drive = p.total_drive_seconds ?? p.drive_seconds,
+    drive = p.total_drive_seconds ?? p.drive_seconds ?? p.schedule?.drive_seconds,
     assigned = routes.reduce((n, r) => n + r.sequence.length - 1, 0);
   setKPIs(["—", duration(drive), "—", "—", num(assigned), num(routes.length)]);
   let msg = "Dispatch optimized. ";
@@ -435,6 +435,9 @@ function renderRouteInfo() {
     : "";
 }
 function controls() {
+  q("windows-hint").textContent = q("windows").checked
+    ? "On: start service in window; wait if early."
+    : "Off: arrival estimates only.";
   for (const button of document.querySelectorAll("[data-source]")) {
     button.setAttribute(
       "aria-pressed",
@@ -1297,7 +1300,8 @@ function openSavedPlan(data, saveOffline = true) {
   individualValues = restoredCapacities.map(String);
   q("individual").checked = unequal;
   q("individual-fields").replaceChildren();
-  q("windows").checked = data.plan.capacity_only === false;
+  q("windows").checked = data.dynamic_seed?.enforce_windows ??
+    (data.plan.enforce_windows === true || data.plan.capacity_only === false);
   controls();
   drafting = false;
   DispatchMap.endDraft();

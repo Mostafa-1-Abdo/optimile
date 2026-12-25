@@ -102,7 +102,7 @@ window.SavedDispatches = (() => {
       for (const [value, label] of [
         [String(d.stops.filter((p) => !p.depot).length), "Stops"],
         [String(d.routes.length), "Vehicles"],
-        [time(d.plan.total_drive_seconds ?? d.plan.drive_seconds), "Drive"],
+        [time(d.plan.total_drive_seconds ?? d.plan.drive_seconds ?? d.plan.schedule?.drive_seconds), "Drive"],
       ]) {
         const block = el("div");
         block.append(el("strong", null, value), el("small", null, label));
