@@ -91,6 +91,8 @@ import numpy as np
 from src.simulation.map_paths import route_lines, road_matrix_for_manifest
 from src.routing.fleet import automatic_capacity
 from src.localization.schema import Depot, Stop
+from src.simulation.dynamic import dispatch_seed
+from src.serving.dynamic_api import register_dynamic_routes
 
 WEB = Path(__file__).with_name("v2_web")
 ROOT = Path(__file__).resolve().parents[2]
@@ -365,6 +367,8 @@ def execute_plan(payload, manifest, base, reference=None):
     result["departure_date"] = manifest.departure_date
     result["departure_time"] = manifest.departure_time
     result["departure_timezone"] = manifest.departure_timezone
+    if sequences and len(manifest.stops) <= 100 and graph_path.is_file():
+        result["dynamic_seed"] = dispatch_seed(manifest, caps, sequences, payload.enforce_windows)
     result.pop("predicted_matrix", None)
     return result
 
@@ -620,3 +624,9 @@ def home():
 
 
 app.mount("/static/v2", StaticFiles(directory=WEB, check_dir=False), name="v2-web")
+
+
+register_dynamic_routes(app, artifact_dir, lambda: _graph(
+    str(data_root() / "cairo_osm_road_graph_odbl.npz"),
+    (data_root() / "cairo_osm_road_graph_odbl.npz").stat().st_mtime_ns,
+))

@@ -253,6 +253,7 @@ function setKPIs(values) {
 }
 function renderPlan(data, animate = false) {
   last = data;
+  window.DynamicDispatch?.setPlan(data);
   q("reset-routes").hidden = false;
   SavedDispatches.setCurrent(data.status === "feasible" ? data : null);
   drafting = false;
@@ -437,6 +438,7 @@ function controls() {
   if (different) renderIndividual(count);
 }
 function discardPlan() {
+  window.DynamicDispatch?.setPlan(null);
   requestGeneration++;
   last = null;
   q("reset-routes").hidden = true;

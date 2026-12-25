@@ -17,6 +17,8 @@ window.DispatchMap = (() => {
     preferredMode = "street",
     coverageLayer,
     coverageRenderer,
+    trafficLayer,
+    pickCallback = null,
     coverageBounds = null,
     showCoverage = false,
     tileFailures = 0,
@@ -64,6 +66,7 @@ window.DispatchMap = (() => {
     roads = L.featureGroup().addTo(map);
     coverageLayer = L.featureGroup().addTo(map);
     coverageRenderer = L.svg({ padding: 0.5 });
+    trafficLayer = L.featureGroup().addTo(map);
     baseLayers = L.featureGroup().addTo(map);
     baseLabels = L.featureGroup().addTo(map);
     routeLayers = L.featureGroup().addTo(map);
@@ -71,7 +74,13 @@ window.DispatchMap = (() => {
     markers = L.featureGroup().addTo(map);
     draftLayer = L.featureGroup().addTo(map);
     map.on("click", (e) => {
-      if (draftMode && draftClick) draftClick(e.latlng.lat, e.latlng.lng);
+      if (pickCallback) {
+        const callback = pickCallback;
+        pickCallback = null;
+        q("map-wrap").classList.remove("is-editing");
+        callback(e.latlng.lat, e.latlng.lng);
+      } else if (draftMode && draftClick)
+        draftClick(e.latlng.lat, e.latlng.lng);
     });
     // Correct OSM attribution; keep it visible even in offline mode.
     map.attributionControl.setPrefix("Leaflet");
@@ -291,8 +300,22 @@ window.DispatchMap = (() => {
   function popup(p) {
     const detail = node("div", "map-detail");
     detail.append(
-      node("small", null, p.depot ? "ORIGIN" : "DELIVERY STOP"),
-      node("strong", null, p.depot ? "Distribution depot" : p.id),
+      node(
+        "small",
+        null,
+        p.vehicle_origin
+          ? "VEHICLE CHECKPOINT"
+          : p.completed
+            ? "COMPLETED DELIVERY"
+            : p.depot
+              ? "ORIGIN"
+              : "DELIVERY STOP",
+      ),
+      node(
+        "strong",
+        null,
+        p.vehicle_origin ? p.vehicle : p.depot ? "Distribution depot" : p.id,
+      ),
     );
     if (!p.depot) {
       detail.append(
@@ -318,7 +341,23 @@ window.DispatchMap = (() => {
       const arrival = schedule?.stops?.find(
         (s) => s.stop_id === p.id,
       )?.arrival_seconds;
-      if (Number.isFinite(arrival) && activeData?.departure_time) {
+      if (Number.isFinite(p.eta_seconds) && activeData?.departure_time) {
+        const total =
+          activeData.departure_time
+            .split(":")
+            .reduce((n, x, i) => n + Number(x) * (i === 0 ? 60 : 1), 0) +
+          Math.round(p.eta_seconds / 60);
+        detail.append(
+          node(
+            "p",
+            null,
+            "ETA " +
+              String(Math.floor(total / 60) % 24).padStart(2, "0") +
+              ":" +
+              String(total % 60).padStart(2, "0"),
+          ),
+        );
+      } else if (Number.isFinite(arrival) && activeData?.departure_time) {
         const [h, m] = activeData.departure_time.split(":").map(Number);
         const total = h * 60 + m + Math.round(arrival / 60);
         detail.append(
@@ -354,15 +393,34 @@ window.DispatchMap = (() => {
   }
   function marker(p) {
     const icon = document.createElement("div");
-    icon.className = p.depot
-      ? "map-pin depot-pin"
-      : p.order
-        ? "map-pin stop-pin"
-        : "map-pin unassigned-pin";
-    icon.textContent = p.depot ? "D" : String(p.order ?? "");
+    icon.className = p.vehicle_origin
+      ? "map-pin vehicle-origin-pin"
+      : p.completed
+        ? "map-pin completed-pin"
+        : p.depot
+          ? "map-pin depot-pin"
+          : p.order
+            ? "map-pin stop-pin"
+            : "map-pin unassigned-pin";
+    icon.textContent = p.vehicle_origin
+      ? "V" + p.vehicle.split(" ").at(-1)
+      : p.completed
+        ? "✓"
+        : p.depot
+          ? "D"
+          : String(p.order ?? "");
     icon.dataset.vehicle = p.vehicle || "";
     icon.dataset.order = String(p.order ?? "");
-    icon.style.setProperty("--pin", p.depot ? "#141414" : colorFor(p));
+    icon.style.setProperty(
+      "--pin",
+      p.vehicle_origin
+        ? colorFor(p)
+        : p.completed
+          ? "#777"
+          : p.depot
+            ? "#141414"
+            : colorFor(p),
+    );
     const m = L.marker([p.lat, p.lng], {
       icon: L.divIcon({
         html: icon,
@@ -370,11 +428,25 @@ window.DispatchMap = (() => {
         iconSize: p.depot ? [30, 30] : [24, 24],
         iconAnchor: p.depot ? [15, 15] : [12, 12],
       }),
-      title: p.depot ? "Depot" : `${p.id} · ${p.vehicle || "Unassigned"}`,
+      title: p.vehicle_origin
+        ? p.vehicle + " checkpoint"
+        : p.completed
+          ? p.id + " · completed"
+          : p.depot
+            ? "Depot"
+            : `${p.id} · ${p.vehicle || "Unassigned"}`,
       keyboard: true,
-      zIndexOffset: p.depot ? 500 : 0,
+      zIndexOffset: p.vehicle_origin ? 800 : p.depot ? 500 : 0,
     });
     m.bindPopup(popup(p), { maxWidth: 220, closeButton: true });
+    m.on("click", () => {
+      if (!pickCallback) return;
+      const callback = pickCallback;
+      pickCallback = null;
+      q("map-wrap").classList.remove("is-editing");
+      m.closePopup();
+      callback(p.lat, p.lng);
+    });
     m._optimileStop = p.id;
     m._optimileVehicle = p.vehicle || "";
     return m;
@@ -471,7 +543,10 @@ window.DispatchMap = (() => {
     }
     const pendingMarkers = new Map();
     const visible = points.filter(
-      (p) => p.depot || !selectedVehicle || p.vehicle === selectedVehicle,
+      (p) =>
+        (p.depot && !p.vehicle_origin) ||
+        !selectedVehicle ||
+        p.vehicle === selectedVehicle,
     );
     for (const point of visible) {
       const pending = !point.depot && pendingIds.has(point.id);
@@ -488,13 +563,15 @@ window.DispatchMap = (() => {
       pendingMarkers.delete(stopId);
     };
     q("replay-routes").hidden = !canReplay || animated.length > 0;
-    q("map-wrap").dataset.routeState = animated.length
-      ? "animating"
-      : data.status === "preview"
-        ? "preview"
-        : data.status === "feasible"
-          ? "complete"
-          : "empty";
+    q("map-wrap").dataset.routeState = data.dynamic
+      ? "dynamic"
+      : animated.length
+        ? "animating"
+        : data.status === "preview"
+          ? "preview"
+          : data.status === "feasible"
+            ? "complete"
+            : "empty";
     if (animated.length) {
       // Every vehicle starts together; each leg uses its actual road-path
       // boundary. Small per-stop pauses make the delivery order legible.
@@ -611,6 +688,10 @@ window.DispatchMap = (() => {
     if (compare && data.map?.baseline)
       leg.append(node("span", null, "╌ Driver baseline"));
     if (!data.routes.length) leg.append(node("span", null, "● Delivery stop"));
+    if (data.dynamic) {
+      leg.append(node("span", null, "V Vehicle checkpoint"));
+      if (data.completed?.length) leg.append(node("span", null, "✓ Completed"));
+    }
     for (const r of data.routes) {
       const b = node("button", "legend-item"),
         dot = node("i");
@@ -621,8 +702,10 @@ window.DispatchMap = (() => {
       b.onclick = () => {
         const value = selectedVehicle === r.vehicle ? "" : r.vehicle;
         selectVehicle(value);
-        q("vehicle-filter").value = value;
-        q("vehicle-filter").dispatchEvent(new Event("change"));
+        if (!data.dynamic) {
+          q("vehicle-filter").value = value;
+          q("vehicle-filter").dispatchEvent(new Event("change"));
+        }
       };
       leg.append(b);
     }
@@ -653,6 +736,22 @@ window.DispatchMap = (() => {
     draftLayer.clearLayers();
     q("map-wrap").classList.remove("is-editing");
     activeData = data;
+    pickCallback = null;
+    trafficLayer.clearLayers();
+    map.attributionControl.removeAttribution("© TomTom");
+    if (data.dynamic && data.traffic?.source === "tomtom")
+      map.attributionControl.addAttribution("© TomTom");
+    if (data.dynamic && data.traffic?.source === "simulated") {
+      L.circle([data.traffic.lat, data.traffic.lng], {
+        radius: data.traffic.radius_m,
+        color: "#df8a23",
+        fillColor: "#df8a23",
+        fillOpacity: 0.12,
+        weight: 2,
+        dashArray: "6 5",
+        interactive: false,
+      }).addTo(trafficLayer);
+    }
     compare = baselineEnabled;
     selectedVehicle = "";
     roads.clearLayers();
@@ -676,7 +775,16 @@ window.DispatchMap = (() => {
     draftMode = false;
     selectedVehicle = "";
     compare = false;
-    for (const layer of [routeLayers, baseline, markers, draftLayer, roads])
+    pickCallback = null;
+    map.attributionControl.removeAttribution("© TomTom");
+    for (const layer of [
+      routeLayers,
+      baseline,
+      markers,
+      draftLayer,
+      roads,
+      trafficLayer,
+    ])
       layer.clearLayers();
     bounds = null;
     q("map-empty").hidden = false;
@@ -841,5 +949,14 @@ window.DispatchMap = (() => {
     renderDraft,
     endDraft,
     projectPoint,
+    pickLocation(callback) {
+      setup();
+      pickCallback = callback;
+      q("map-wrap").classList.add("is-editing");
+    },
+    cancelPick() {
+      pickCallback = null;
+      if (!draftMode) q("map-wrap").classList.remove("is-editing");
+    },
   };
 })();

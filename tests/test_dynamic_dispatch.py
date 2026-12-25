@@ -1,0 +1,126 @@
+"""Regression checks for checkpoint replanning and sparse traffic snapshots."""
+import os
+import unittest
+from unittest.mock import patch
+
+import httpx
+import numpy as np
+
+from src.localization.schema import Depot, Stop, RouteManifest, TravelMatrix
+from src.simulation.dynamic import dispatch_seed, start, plan, apply
+from src.simulation.traffic import adjusted_graph, scenario, fetch_tomtom, public_samples
+from dataclasses import replace
+
+
+def graph_fixture():
+    coords = np.array([[30.05,31.24], [30.05,31.245], [30.05,31.25], [30.053,31.245]])
+    edges = [(0,1,50),(1,2,50),(0,3,65),(3,2,65),
+             (1,0,50),(2,1,50),(3,0,65),(2,3,65)]
+    return {"coords":coords, "rows":np.array([x[0] for x in edges]),
+            "cols":np.array([x[1] for x in edges]), "base_seconds":np.array([x[2] for x in edges],float)}
+
+
+def fixture_manifest():
+    return RouteManifest("pilot",Depot("D",30.05,31.24,"Cairo"),
+                         (Stop("a",30.05,31.25,1,1000,1000,"z",False),
+                          Stop("b",30.053,31.245,1,1000,1000,"z",False)),
+                         "fixture","synthetic",departure_date="2025-01-01",departure_time="08:00")
+
+
+class TrafficTests(unittest.TestCase):
+    def test_simulated_graph_uses_a_detour_without_mutation(self):
+        from src.simulation.map_paths import road_matrix_for_manifest, route_lines
+        g=graph_fixture();m=fixture_manifest()
+        updated,summary=adjusted_graph(g,scenario(30.05,31.245,100,4))
+        self.assertEqual(summary["source"],"simulated")
+        self.assertGreater(summary["affected_edges"],0)
+        self.assertEqual(road_matrix_for_manifest(g,m).values[0,1],100)
+        self.assertEqual(road_matrix_for_manifest(updated,m).values[0,1],130)
+        path=route_lines(updated,m,[("Vehicle 1",[m.depot.node_id,"a"],"#000000")])["paths"][0]["path"]
+        self.assertIn([31.245,30.053],path)
+        self.assertEqual(g["base_seconds"][0],50)
+
+    def test_live_probe_uses_public_coordinates_and_directed_geometry(self):
+        g=graph_fixture()
+        payload={"flowSegmentData":{"currentSpeed":20,"freeFlowSpeed":40,"confidence":0.9,
+                 "roadClosure":False,"coordinates":{"coordinate":[
+                    {"latitude":30.05,"longitude":31.24},{"latitude":30.05,"longitude":31.245}]}}}
+        requests=[]
+        def handler(req):
+            requests.append(req)
+            return httpx.Response(200,json=payload)
+        with patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":"mock-key"}):
+            with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+                snapshot=fetch_tomtom(g,client=client)
+        self.assertEqual(len(requests),len(public_samples(g)))
+        self.assertLessEqual(len(requests),8)
+        self.assertNotIn("mock-key",repr(snapshot))
+        updated,stats=adjusted_graph(g,snapshot)
+        self.assertEqual(stats["source"],"tomtom")
+        self.assertEqual(updated["base_seconds"][0],100)
+        # The reverse edge was not matched by the directed flow sample.
+        self.assertEqual(updated["base_seconds"][4],50)
+
+    def test_no_live_key_and_http_error_are_explicit(self):
+        with patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":""}):
+            with self.assertRaisesRegex(ValueError,"OPTIMILE_TOMTOM_KEY"):
+                fetch_tomtom(graph_fixture())
+        with patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":"never-print"}):
+            with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(429))) as client:
+                with self.assertRaisesRegex(ValueError,"free usage limit") as result:
+                    fetch_tomtom(graph_fixture(),client=client)
+                self.assertNotIn("never-print",str(result.exception))
+
+
+class DynamicTests(unittest.TestCase):
+    def setUp(self):
+        g=self.graph=graph_fixture()
+        m=fixture_manifest()
+        self.seed=dispatch_seed(m,[3000],[("Vehicle 1", [m.depot.node_id,"a","b"],"#000")],False)
+        self.state=start(self.seed)
+        self.artifacts=patch("src.simulation.dynamic._artifact",return_value={})
+        self.predict=patch("src.simulation.dynamic.predict_travel_matrix",side_effect=lambda m,base,p:
+                           TravelMatrix(m.node_ids,base.values,"model_prediction","fixture"))
+        self.service=patch("src.simulation.dynamic.predict_service",side_effect=lambda m,p:
+                           replace(m,stops=tuple(replace(s,planned_service_seconds=60) for s in m.stops)))
+        for patcher in [self.artifacts,self.predict,self.service]:
+            patcher.start();self.addCleanup(patcher.stop)
+
+    def update(self,event):
+        self.state,self.result=apply(self.state,self.result,event,self.graph,None)
+
+    def test_checkpoint_add_cancel_and_failure_is_atomic(self):
+        self.result=plan(self.state,self.graph,None)
+        first=self.result["fleet"][0]["schedule"][0]
+        stop=self.state["orders"][first["stop_id"]]["stop"]
+        self.update({"kind":"complete","vehicle":"Vehicle 1"})
+        self.assertIn(first["stop_id"],self.result["completed"])
+        self.assertEqual(len(self.result["pending"]),1)
+        self.assertEqual(self.state["fleet"]["Vehicle 1"]["ready_seconds"],first["departure_seconds"])
+        self.assertEqual(self.state["fleet"]["Vehicle 1"]["lat"],stop.lat)
+        self.assertEqual(self.state["fleet"]["Vehicle 1"]["lng"],stop.lng)
+        self.update({"kind":"add","vehicle":"Vehicle 1","stop":{"lat":30.05,"lng":31.25,
+                       "packages":1,"volume_cm3":500,"max_pkg_volume_cm3":500}})
+        self.update({"kind":"cancel","stop_id":"NEW-001"})
+        self.assertIn("NEW-001",self.result["cancelled"])
+        self.assertEqual(self.result["fleet"][0]["reserved_cancelled_cm3"],500)
+        self.assertEqual(self.result["fleet"][0]["available_cm3"],1500)
+        revision=self.state["revision"]
+        with self.assertRaisesRegex(ValueError,"cannot carry"):
+            apply(self.state,self.result,{"kind":"add","vehicle":"Vehicle 1","stop":{
+                "lat":30.05,"lng":31.25,"packages":1,"volume_cm3":3000,"max_pkg_volume_cm3":3000}},self.graph,None)
+        self.assertEqual(self.state["revision"],revision)
+        self.assertNotIn("NEW-002",self.state["orders"])
+        with self.assertRaisesRegex(ValueError,"Only a remaining"):
+            apply(self.state,self.result,{"kind":"cancel","stop_id":first["stop_id"]},self.graph,None)
+
+    def test_traffic_updates_predicted_time_and_remains_reversible(self):
+        self.state["orders"]["b"]["status"]="cancelled"
+        self.result=plan(self.state,self.graph,None)
+        baseline=self.result["metrics"]["remaining_drive_seconds"]
+        self.update({"kind":"traffic_sim","lat":30.05,"lng":31.245,"radius_m":100,"multiplier":4})
+        self.assertGreater(self.result["metrics"]["traffic_delay_seconds"],0)
+        self.assertGreaterEqual(self.result["metrics"]["remaining_drive_seconds"],baseline)
+        self.update({"kind":"traffic_clear"})
+        self.assertEqual(self.result["metrics"]["traffic_delay_seconds"],0)
+        self.assertEqual(set(x["stop_id"] for x in self.result["pending"]),{"a"})

@@ -1527,3 +1527,79 @@ body.map-expanded {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Optional active-dispatch workspace, keeping the route planner untouched. */
+.dispatch-links {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#dynamic-start {
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 650;
+  min-height: 36px;
+}
+#dynamic-controls .dispatch-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--accent-ink);
+}
+.mode-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+#dynamic-controls .primary {
+  margin-top: 12px;
+  width: 100%;
+}
+#dynamic-controls .secondary {
+  margin: 8px 0;
+  width: 100%;
+}
+#dynamic-controls .dynamic-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+#dynamic-controls .dynamic-fields label {
+  font-size: 12px;
+}
+#dynamic-controls .advanced {
+  margin-top: 14px;
+}
+#dynamic-controls .sample-button {
+  width: 100%;
+  margin-top: 10px;
+}
+#dynamic-panel {
+  margin-top: 24px;
+}
+#dynamic-panel .vehicle-card {
+  cursor: pointer;
+}
+#dynamic-event-log {
+  margin-top: 14px;
+}
+.vehicle-origin-pin {
+  background: var(--pin);
+  color: #fff;
+  font-size: 11px;
+  border: 2px solid white;
+  font-weight: 800;
+}
+.completed-pin {
+  background: #646464;
+  color: #fff;
+  border: 2px solid white;
+  font-weight: 800;
+  opacity: 0.8;
+}

@@ -97,3 +97,28 @@ Developers can run `python scripts/check_v2_browser.py` after installing Playwri
 ## Limitations / next step
 
 The network is a bounded static approximation, without complete access/turn restrictions or live congestion. Generated labels depend on simulator assumptions; models fitting those labels do not prove actual operational accuracy. The synthetic driver is a stochastic heuristic, not a human baseline. Real-company validation should use anonymized actual route, traffic, parcel, and completion data, an independent temporal holdout and comparisons against dispatch policies. Live traffic integration and operational constraints are future work.
+
+## Dynamic dispatch (checkpoint pilot)
+
+After optimizing up to 100 stops, select **Start dispatch** below the map. The original plan remains intact; the active simulation opens a separate set of controls in the same map workspace.
+
+- Choose a vehicle and select **Complete next stop** to advance that vehicle's simulated clock to its estimated service completion and place its current checkpoint at the delivered stop. Other vehicles retain their own reported checkpoints. This is an explicit checkpoint simulation, not continuous vehicle/GPS tracking or a synchronized fleet clock.
+- Open **Manage orders**. Select a vehicle, choose a point on the map, supply parcel volume/count and optional local delivery windows, then **Add & replan**. New parcels are assumed already available on that vehicle; pickup trips and transfers are not modelled. Existing deliveries stay with the vehicle carrying them. Cancellation removes its remaining visit, but its parcel still occupies capacity until unloading (not modelled). Completed stops cannot be cancelled or assigned again.
+- Open **Traffic conditions**. Choose a point inside the supported Cairo area, radius and time multiplier. The simulation increases the actual underlying directed road-edge costs in that area, recalculates shortest paths, and adds the extra network travel delay to the simulation-trained Tier 1 estimate. Tier 2 service estimates and time-window offsets are recalculated at each vehicle's checkpoint clock. Tier 3 re-optimizes its remaining stops using the updated estimates. Map paths use the same traffic-adjusted road weights. Some stops may retain their order or even avoid the congested roads entirely: a different route is not required when the existing order remains better. Capacity and optional hard service-start windows remain constraints. A rejected edit leaves the prior plan visibly unchanged, rather than silently dropping deliveries or relaxing constraints.
+- The summary describes **remaining**, not original, drive/service/duty duration. **End simulation** discards the volatile session and restores the original static plan. Session memory is bounded to 12 active sessions with two-hour inactivity expiry (four-hour absolute limit); a server restart loses the active simulation. Saved original dispatches remain unchanged.
+
+### Optional real-time traffic probe
+
+The default is free local simulation; no traffic provider account is needed. The optional TomTom Traffic Flow Segment Data adapter is disabled until the operator configures a free-tier key. Check the current [provider terms](https://docs.tomtom.com/legal/terms-and-conditions), [pricing](https://docs.tomtom.com/pricing), [Egypt coverage](https://docs.tomtom.com/traffic-api/documentation/tomtom-maps/v1/product-information/market-coverage) and [Flow Segment Data API](https://docs.tomtom.com/traffic-api/documentation/tomtom-maps/v1/traffic-flow/flow-segment-data) before enabling. Only use a plan whose license permits this derived routing use, no paid key. Do not commit or paste an API key into a page, report, screenshot, or chat.
+
+In the same Git Bash terminal where you start the local server, set the key without printing it:
+
+```bash
+read -rsp 'TomTom API key: ' OPTIMILE_TOMTOM_KEY; echo
+export OPTIMILE_TOMTOM_KEY
+./.venv-v2/Scripts/python.exe -m uvicorn src.serving.v2_api:app --host 127.0.0.1 --port 8000
+```
+
+Click **Refresh live traffic** in the dispatch simulation. This is explicitly triggered (never background-polled): up to eight public-road probes spread across the covered city area, with a 60-second cooldown and a process-local 960-probe monthly cap. Provider free-account limits are the ultimate safeguard; no retries or paid subscription. No shipment addresses, stop IDs, or customer records are sent. Valid responses are matched by distance and direction against local road geometry, with low-confidence/unmatched segments ignored. Other roads retain static estimates; the map uses the modified graph for the remaining route. The interface labels source, snapshot timestamp, probe count and matched-edge count, not complete city coverage. Snapshots older than ten minutes cannot be used to replan; refresh or clear them first. The timestamp is **now**, even when applying a live snapshot to a replay of an older simulated dispatch. This sampled prototype has not been field-calibrated: the baseline predictor already learns synthetic time-of-day effects, and the added road-delay delta is a heuristic, not retraining or validated live ETA. No live traffic responses are persisted to files.
+
+Provider authentication, live coverage and applicable license must be validated on a real authorized key before claiming live operation. Run the local end-to-end browser check with `python scripts/check_dynamic_browser.py`. Tests use mocked provider responses only, and the existing local synthetic dataset and model bundle are not changed. Full continuous fleet tracking, real-time vehicle GPS events, transfer/pickup logistics, and traffic time-dependent routing beyond a single snapshot remain future work.

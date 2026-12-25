@@ -68,7 +68,7 @@
             <div class="config-head">
               <span class="brand-accent" aria-hidden="true"></span>
               <h1 id="page-title">Plan deliveries</h1>
-              <p>Choose stops and prepare your fleet.</p>
+              <p id="planner-subtitle">Choose stops and prepare your fleet.</p>
               <span class="sr-only" id="map-stage" role="status"
                 >Ready to plan</span
               >
@@ -225,6 +225,174 @@
                 Optimize routes <span aria-hidden="true">→</span>
               </button>
             </form>
+            <section
+              id="dynamic-controls"
+              hidden
+              aria-label="Dispatch controls"
+            >
+              <div class="dispatch-mode">
+                <span class="mode-dot"></span> Simulation in progress
+              </div>
+              <p class="fine">
+                Advance a vehicle to its next stop, then replan from its latest
+                checkpoint. No GPS tracking.
+              </p>
+              <label for="dynamic-vehicle">Vehicle</label>
+              <select id="dynamic-vehicle"></select>
+              <div id="dynamic-vehicle-summary" class="field-hint"></div>
+              <button id="dynamic-complete" type="button" class="primary">
+                Complete next stop <span aria-hidden="true">→</span>
+              </button>
+              <details class="advanced" id="dynamic-orders">
+                <summary>Manage orders</summary>
+                <form id="dynamic-add-form">
+                  <button
+                    id="dynamic-pick-order"
+                    type="button"
+                    class="sample-button secondary"
+                  >
+                    Choose new stop on map
+                  </button>
+                  <div id="dynamic-order-point" class="field-hint">
+                    No stop selected
+                  </div>
+                  <div class="dynamic-fields">
+                    <div>
+                      <label for="dynamic-packages">Parcels</label
+                      ><input
+                        id="dynamic-packages"
+                        type="number"
+                        min="1"
+                        max="1000"
+                        value="1"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label for="dynamic-volume">Total litres</label
+                      ><input
+                        id="dynamic-volume"
+                        type="number"
+                        min="0.01"
+                        max="100000"
+                        step="any"
+                        value="8"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label for="dynamic-largest">Largest parcel L</label
+                      ><input
+                        id="dynamic-largest"
+                        type="number"
+                        min="0.01"
+                        max="100000"
+                        step="any"
+                        value="8"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div class="dynamic-fields">
+                    <div>
+                      <label for="dynamic-window-start">Window opens</label
+                      ><input id="dynamic-window-start" type="time" />
+                    </div>
+                    <div>
+                      <label for="dynamic-window-end">Window closes</label
+                      ><input id="dynamic-window-end" type="time" />
+                    </div>
+                  </div>
+                  <p class="field-hint">
+                    New parcels must be available on the selected vehicle.
+                    Windows use the original departure date.
+                  </p>
+                  <button
+                    type="submit"
+                    id="dynamic-add"
+                    class="secondary"
+                    disabled
+                  >
+                    Add &amp; replan
+                  </button>
+                </form>
+                <label for="dynamic-cancel-stop">Cancel pending order</label>
+                <select id="dynamic-cancel-stop"></select>
+                <button id="dynamic-cancel" class="secondary" type="button">
+                  Cancel &amp; replan
+                </button>
+                <p class="field-hint">
+                  Cancelled parcels still occupy vehicle capacity in this pilot.
+                </p>
+              </details>
+              <details class="advanced" id="dynamic-traffic">
+                <summary>Traffic conditions</summary>
+                <form id="dynamic-traffic-form">
+                  <button
+                    id="dynamic-pick-traffic"
+                    class="sample-button secondary"
+                    type="button"
+                  >
+                    Choose congestion area on map
+                  </button>
+                  <div id="dynamic-traffic-point" class="field-hint">
+                    No area selected
+                  </div>
+                  <div class="dynamic-fields">
+                    <div>
+                      <label for="dynamic-radius">Radius (m)</label
+                      ><input
+                        id="dynamic-radius"
+                        type="number"
+                        value="500"
+                        min="100"
+                        max="1500"
+                        step="100"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label for="dynamic-slowdown">Travel time</label
+                      ><select id="dynamic-slowdown">
+                        <option value="1.5">1.5×</option>
+                        <option value="2" selected>2×</option>
+                        <option value="3">3×</option>
+                        <option value="4">4×</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    id="dynamic-apply-traffic"
+                    class="secondary"
+                    disabled
+                  >
+                    Simulate &amp; replan
+                  </button>
+                </form>
+                <button
+                  id="dynamic-live"
+                  type="button"
+                  class="secondary"
+                  disabled
+                >
+                  Refresh live traffic
+                </button>
+                <div id="dynamic-live-info" class="field-hint">
+                  Optional live traffic source not configured.
+                </div>
+                <button
+                  id="dynamic-clear-traffic"
+                  type="button"
+                  class="secondary"
+                >
+                  Clear traffic scenario
+                </button>
+              </details>
+              <button id="dynamic-end" type="button" class="secondary">
+                End simulation · return to plan
+              </button>
+            </section>
             <div id="notice" class="notice" role="status">
               Preparing delivery locations…
             </div>
@@ -347,17 +515,57 @@
               <p id="map-data-scope">
                 Central Cairo · Simulation estimates · Static roads
               </p>
-              <button
-                id="manifest-link"
-                type="button"
-                class="text-button"
-                hidden
-              >
-                Delivery schedule <span aria-hidden="true">→</span>
-              </button>
+              <div class="dispatch-links">
+                <button
+                  id="dynamic-start"
+                  type="button"
+                  class="secondary"
+                  hidden
+                >
+                  Start dispatch <span aria-hidden="true">→</span>
+                </button>
+                <button
+                  id="manifest-link"
+                  type="button"
+                  class="text-button"
+                  hidden
+                >
+                  Delivery schedule <span aria-hidden="true">→</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
+        <section class="panel dispatch-panel" id="dynamic-panel" hidden>
+          <div class="section-head">
+            <div>
+              <h3>Dispatch progress</h3>
+              <p class="fine" id="dynamic-progress">Waiting for dispatch</p>
+            </div>
+            <button id="dynamic-refresh" type="button" class="secondary">
+              Refresh status
+            </button>
+          </div>
+          <div id="dynamic-fleet-cards" class="vehicle-cards"></div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Vehicle</th>
+                  <th>Stop</th>
+                  <th>Parcels</th>
+                  <th>ETA</th>
+                  <th>Service</th>
+                  <th>Window</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="dynamic-table"></tbody>
+            </table>
+          </div>
+          <p id="dynamic-event-log" class="fine" role="status"></p>
+        </section>
         <section id="draft-panel" hidden class="panel draft-panel">
           <div class="section-head">
             <div>
@@ -534,7 +742,12 @@
           area is the supported routing region. The Offline layer shows only
           bundled Cairo streets and sends no viewport requests. CSV records
           remain local; Street requests map tiles for the visible viewport.
-          Reset routes keeps your selected stops and fleet settings.
+          Reset routes keeps your selected stops and fleet settings. Start
+          dispatch opens a checkpoint-based simulation. Complete stops, add or
+          cancel orders and simulate congestion to replan the remaining
+          deliveries. Optional live traffic uses sparse road probes only when
+          explicitly refreshed. No actual driver tracking or field validation is
+          implied.
         </p>
       </section>
     </main>
@@ -565,5 +778,6 @@
     <script src="/static/v2/map.js" defer></script>
     <script src="/static/v2/saved.js" defer></script>
     <script src="/static/v2/app.js" defer></script>
+    <script src="/static/v2/dynamic.js" defer></script>
   </body>
 </html>
