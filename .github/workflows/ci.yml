@@ -79,10 +79,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements-benchmark.txt
+          cache-dependency-path: |
+            requirements-benchmark.txt
+            requirements-v2-ui.txt
       - name: Install lightweight research stack
         run: |
-          python -m pip install -r requirements-benchmark.txt
+          python -m pip install -r requirements-v2-ui.txt
           python -m pip check
           python -c "import ortools, fastapi, httpx; print(ortools.__version__)"
       - name: Exercise localization and research API without trained artifacts
@@ -100,5 +102,6 @@ jobs:
           python -m unittest discover -s tests -p "test_readiness.py" -v
           python -m unittest discover -s tests -p "test_fleet.py" -v
           python -m unittest discover -s tests -p "test_fleet_benchmark.py" -v
+          python -m unittest discover -s tests -p "test_research_dashboard.py" -v
           python -m src.localization compare-fleet --manifest examples/localization/fleet_fixture/manifest.json --matrix examples/localization/fleet_fixture/matrix.json --vehicles examples/localization/fleet_fixture/vehicles.json --time-limit-seconds 1
           python -m src.localization benchmark-batch --cases examples/localization/fixture_cases.json --methods exact ortools

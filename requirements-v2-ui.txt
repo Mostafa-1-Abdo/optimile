@@ -1,0 +1,5 @@
+# Artifact-free local V2 dashboard (keeps V1 dependencies separate).
+-r requirements-benchmark.txt
+streamlit>=1.54,<2
+altair>=5,<7
+pandas>=2.2,<4

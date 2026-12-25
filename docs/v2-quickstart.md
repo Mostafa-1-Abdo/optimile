@@ -2,6 +2,15 @@
 
 This branch is an experimental research foundation, **not a new trained or deployed Egyptian release**. Keep V1 stable until the new data contract and original model artifacts have been tested. The existing examples are for software checks; they are not delivery-company data or evidence of savings.
 
+## Local visual dashboard (recommended first)
+
+```bash
+python -m pip install -r requirements-v2-ui.txt
+python -m streamlit run src/serving/research_dashboard.py --server.address 127.0.0.1 --server.port 8502 --browser.gatherUsageStats false
+```
+
+Open `http://localhost:8502`. The Fleet demo opens with a precomputed toy allocation for two unequal-capacity vehicles. Switch to Single route demo for reference-matrix and cascading-gap comparisons; the single-route tab also exposes hard-window solving and schedule diagnostics. Data readiness shows the input coverage and matrix; Business impact lets you enter an explicit avoidable hourly cost. You can upload normalized JSON or a grouped stop CSV plus depot registry, choose the route, attach matrices or use a running **local** OSRM service, and supply a separate fleet JSON. Outputs can be downloaded as JSON. Visual lines are coordinate schematics, not road polylines; no tiles or Google API calls are made. All examples are deliberately labeled test fixtures. This dashboard does not load the three trained models, make external network requests or change the existing V1 dashboard. Keep it bound to loopback when working with private records.
+
 ## 1. Try the new features without credentials or trained model files
 
 From the repository root on the development branch (Python 3.12):
