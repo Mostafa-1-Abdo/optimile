@@ -3,90 +3,79 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#f3f6fa" />
+    <meta name="theme-color" content="#101010" />
     <title>OptiMile | Dispatch Intelligence</title>
     <link href="/static/v2/vendor/leaflet/leaflet.css" rel="stylesheet" />
-    <link href="/static/v2/styles.css" rel="stylesheet" />
+    <link href="/static/v2/product.css" rel="stylesheet" />
   </head>
-  <body>
-    <aside class="sidebar">
-      <a class="brand" href="/"
-        ><img
-          class="brand-logo"
-          src="/brand/logo.gif"
-          alt="OptiMile last-mile routing system"
-          width="180"
-          height="102"
-      /></a>
-      <div class="nav-label">WORKSPACE</div>
-      <nav>
-        <button data-page="planner" class="active"><span>◈</span> Route planner</button
-        ><button id="manifest-link" type="button"><span>▤</span> Dispatch manifest</button
-        ><button id="saved-link" type="button">
-          <span>▣</span> Saved dispatches <small id="saved-count">0</small></button
-        ><button id="help-link" type="button"><span>ⓘ</span> Workspace guide</button>
-      </nav>
-      <div class="side-bottom">
-        <span class="status-dot"></span> Local engine <small>CAIRO · VERSION 2</small
-        ><button id="theme" class="theme-switch" type="button" aria-pressed="false">
-          ◐ Appearance
+  <body class="product">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="OptiMile home"
+          ><img
+            class="brand-logo"
+            src="/brand/logo.gif"
+            alt="OptiMile"
+            width="118"
+            height="66"
+        /></a>
+        <nav class="top-nav" aria-label="Main navigation">
+          <button data-page="planner" class="active" type="button">
+            Plan routes
+          </button>
+          <button id="saved-link" type="button">
+            Saved plans <small id="saved-count">0</small>
+          </button>
+          <button id="help-link" type="button">Help</button>
+        </nav>
+        <button
+          id="theme"
+          class="theme-switch"
+          type="button"
+          aria-pressed="true"
+          title="Toggle appearance"
+          aria-label="Toggle light and dark appearance"
+        >
+          ◐ <span>Appearance</span>
         </button>
       </div>
-    </aside>
-    <main>
-      <header>
-        <div>
-          <div class="eyebrow">OPTIMILE / OPERATIONS</div>
-          <h1 id="page-title">Route planner</h1>
-        </div>
-        <div class="header-right">
-          <span class="badge"><i></i> SIMULATION</span
-          ><span class="local-chip">◉ Local workspace</span>
-        </div>
-      </header>
+    </header>
+    <main class="product-main">
       <section id="planner" class="page">
-        <div class="planner-brief">
+        <div class="intro">
           <div>
-            <h2>Dispatch control center</h2>
-            <p>
-              Optimize deliveries, inspect stops, and manage route constraints in one workspace.
-            </p>
+            <h1 id="page-title">Plan a delivery route.</h1>
+            <p>Choose delivery stops, set your fleet and optimize.</p>
           </div>
-          <span class="region-chip">Egypt / Greater Cairo</span>
+          <span class="preview-label" id="map-stage">Ready to plan</span>
         </div>
-        <div id="notice" class="notice" role="status">Loading local dataset and artifacts…</div>
-        <section class="kpis" id="kpis">
+        <section class="kpis" id="kpis" hidden>
           <article>
-            <span class="kpi-icon">◷</span><small>DRIVING TIME</small><strong>—</strong
-            ><span>Predicted · fleet total</span>
+            <small>Total drive time</small><strong>—</strong
+            ><span>Across all vehicles</span>
           </article>
           <article>
-            <span class="kpi-icon">◈</span><small>EXPECTED FINISH</small><strong>—</strong
+            <small>Expected finish</small><strong>—</strong
             ><span>Latest vehicle completion</span>
           </article>
           <article>
-            <span class="kpi-icon">▦</span><small>DELIVERY STOPS</small><strong>—</strong
-            ><span>Assigned stops</span>
+            <small>Delivery stops</small><strong>—</strong
+            ><span>Assigned to vehicles</span>
           </article>
           <article>
-            <span class="kpi-icon">⇄</span><small>ACTIVE VEHICLES</small><strong>—</strong
-            ><span>Fleet assigned</span>
+            <small>Vehicles in use</small><strong>—</strong
+            ><span>Used for this plan</span>
           </article>
         </section>
         <div class="planner-layout">
-          <section class="panel configuration">
-            <div class="section-head">
-              <div>
-                <p class="eyebrow">01 / CONFIGURE</p>
-                <h3>Dispatch settings</h3>
-              </div>
-            </div>
+          <section class="configuration">
+            <div class="config-head"><h2>Dispatch settings</h2></div>
             <form id="plan-form">
-              <label for="input-mode">Input source</label
+              <label for="input-mode">Delivery source</label
               ><select id="input-mode">
-                <option value="catalog">Demo dispatches</option>
-                <option value="custom">Import delivery CSV</option>
-                <option value="manual">Build a dispatch on map</option>
+                <option value="catalog">Try a demo</option>
+                <option value="custom">Import a CSV</option>
+                <option value="manual">Add stops on the map</option>
               </select>
               <div id="catalog-fields">
                 <label for="route">Delivery route</label
@@ -102,9 +91,9 @@
                   type="button"
                   class="secondary sample-button"
                 >
-                  Load sample CSV + depot
+                  Try sample CSV
                 </button>
-                <div id="csv-info" class="field-hint">100 stops max · local use only</div>
+                <div id="csv-info" class="field-hint">Up to 100 stops</div>
                 <label for="depot-lat">Depot latitude</label
                 ><input
                   id="depot-lat"
@@ -127,101 +116,151 @@
                 ><input id="departure-date" type="date" />
                 <label for="departure-time">Departure time</label
                 ><input id="departure-time" type="time" />
-                <p class="fine">
-                  Inside the bundled central Cairo network only. CSV sample values are synthetic;
-                  custom routes have no reference labels.
-                </p>
+                <p class="fine">Use delivery locations inside central Cairo.</p>
               </div>
               <div id="manual-fields" hidden>
                 <div class="draft-instructions">
-                  <strong>Create your own dispatch</strong>
-                  <p>Place a depot, then click streets to add delivery stops.</p>
+                  <strong>Add delivery locations</strong>
+                  <p>
+                    Place a depot, then click streets to add delivery stops.
+                  </p>
                 </div>
                 <label for="manual-date">Departure date</label
                 ><input id="manual-date" type="date" /><label for="manual-time"
                   >Departure time</label
                 ><input id="manual-time" type="time" step="60" />
-                <div id="manual-summary" class="field-hint">No depot or stops yet</div>
+                <div id="manual-summary" class="field-hint">
+                  No depot or stops yet
+                </div>
                 <div class="draft-actions">
-                  <button id="place-depot" class="secondary" type="button" aria-pressed="true">
+                  <button
+                    id="place-depot"
+                    class="secondary"
+                    type="button"
+                    aria-pressed="true"
+                  >
                     Place depot</button
-                  ><button id="place-stop" class="secondary" type="button" aria-pressed="false">
+                  ><button
+                    id="place-stop"
+                    class="secondary"
+                    type="button"
+                    aria-pressed="false"
+                  >
                     Add stop
                   </button>
                 </div>
               </div>
 
-              <label for="vehicles">Fleet size</label
-              ><input id="vehicles" type="number" min="1" max="6" value="1" /><label for="capacity"
-                >Capacity / vehicle (litres)</label
-              ><input
-                id="capacity"
-                type="number"
-                placeholder="Automatic"
-                min="1"
-                max="100000"
-                step="0.1"
-              />
-              <div class="field-hint">Litres per vehicle. Leave blank for a volume-based estimate.</div>
-              <label id="individual-toggle" class="toggle" hidden
-                ><input id="individual" type="checkbox" /><span
-                  >Different vehicle capacities</span
-                ></label
-              >
-              <div id="individual-fields" hidden></div>
-              <label class="toggle"
-                ><input id="windows" type="checkbox" /><span
-                  >Enforce delivery time windows<small
-                    >Allow waiting; restrict service start</small
-                  ></span
-                ></label
-              >
+              <label for="vehicles">Vehicles available</label
+              ><input id="vehicles" type="number" min="1" max="6" value="1" />
+              <details id="fleet-options" class="advanced">
+                <summary>Capacity & delivery windows</summary>
+                <label for="capacity">Capacity / vehicle (litres)</label
+                ><input
+                  id="capacity"
+                  type="number"
+                  placeholder="Automatic"
+                  min="1"
+                  max="100000"
+                  step="any"
+                />
+                <div class="field-hint">
+                  Leave blank to estimate capacity from stop volumes.
+                </div>
+                <label id="individual-toggle" class="toggle" hidden
+                  ><input id="individual" type="checkbox" /><span
+                    >Different vehicle capacities</span
+                  ></label
+                >
+                <div id="individual-fields" hidden></div>
+                <label class="toggle"
+                  ><input id="windows" type="checkbox" /><span
+                    >Enforce delivery time windows<small
+                      >Allow waiting; restrict service start</small
+                    ></span
+                  ></label
+                >
+              </details>
               <button id="run" class="primary" type="submit" disabled>
-                Optimize dispatch <span>→</span>
+                Optimize routes <span aria-hidden="true">↗</span>
               </button>
             </form>
-            <p class="fine">
-              Open routes end at the last stop. No live traffic, toll charges or return-to-depot
-              assumption.
-            </p>
+            <div id="notice" class="notice" role="status">
+              Preparing delivery locations…
+            </div>
           </section>
           <div class="workspace">
             <section class="panel map-panel">
               <div class="section-head map-heading">
                 <div>
-                  <p class="eyebrow">02 / MAP</p>
-                  <h3>Dispatch map</h3>
-                  <p id="map-status" class="fine" role="status">Waiting for route data</p>
+                  <h3>Delivery map</h3>
+                  <p id="map-status" class="fine" role="status">
+                    Select your deliveries
+                  </p>
                 </div>
                 <div class="map-buttons">
-                  <button id="baseline" title="Toggle simulated driver route" disabled>
+                  <button
+                    id="baseline"
+                    title="Compare with simulated driver"
+                    hidden
+                    disabled
+                  >
                     Compare</button
-                  ><button id="fit" title="Fit route">Fit route</button>
+                  ><button id="fit" title="Fit route">Fit route</button
+                  ><button
+                    id="fullscreen"
+                    type="button"
+                    aria-pressed="false"
+                    title="Expand map"
+                  >
+                    ⛶ Full screen
+                  </button>
                 </div>
               </div>
               <div id="map-wrap">
-                <div id="map" role="region" aria-label="Interactive dispatch map of Cairo"></div>
-                <div class="map-layer-control" role="group" aria-label="Map style">
-                  <button id="street-map" type="button" aria-pressed="false">Street</button
-                  ><button id="offline-map" type="button" aria-pressed="true">Offline</button>
+                <div
+                  id="map"
+                  role="region"
+                  aria-label="Interactive dispatch map of Cairo"
+                ></div>
+                <div
+                  class="map-layer-control"
+                  role="group"
+                  aria-label="Map style"
+                >
+                  <button id="street-map" type="button" aria-pressed="false">
+                    Street</button
+                  ><button id="offline-map" type="button" aria-pressed="true">
+                    Offline
+                  </button>
                 </div>
-                <div id="map-empty">Optimize a route to see deliveries</div>
+                <div id="map-empty">Your delivery points will appear here</div>
               </div>
               <div class="map-footer">
-                <div id="legend" class="legend"><span>◆ Depot</span><span>● Stop</span></div>
-                <span id="map-data-scope">Static route estimates · not live traffic</span>
+                <div id="legend" class="legend">
+                  <span>◆ Depot</span><span>● Stop</span>
+                </div>
+                <span id="map-data-scope">Static roads · no live traffic</span>
               </div>
             </section>
           </div>
         </div>
+        <div class="under-map">
+          <p>
+            Available in central Cairo. Simulation-trained estimates, not live
+            delivery or traffic data.
+          </p>
+          <button id="manifest-link" type="button" class="text-button" hidden>
+            View delivery schedule ↓
+          </button>
+        </div>
         <section id="draft-panel" hidden class="panel draft-panel">
           <div class="section-head">
             <div>
-              <p class="eyebrow">DELIVERY DRAFT</p>
-              <h3>Configure stops</h3>
+              <h3>Delivery details</h3>
               <p class="fine">
-                Click streets to add delivery locations, drag pins to move them, then change parcel
-                quantities and optional time windows.
+                Click streets to add delivery locations, drag pins to move them,
+                then change parcel quantities and optional time windows.
               </p>
             </div>
             <div class="map-buttons">
@@ -230,7 +269,8 @@
             </div>
           </div>
           <div id="draft-empty" class="draft-empty">
-            No delivery stops added yet. Place the depot first, then choose Add stop on the map.
+            No delivery stops added yet. Place the depot first, then choose Add
+            stop on the map.
           </div>
           <div class="table-scroll" id="draft-wrap" hidden>
             <table class="draft-table">
@@ -251,27 +291,34 @@
             </table>
           </div>
           <p class="fine">
-            Delivery windows use local clock time on the departure date. The example volume defaults
-            are editable assumptions. Routing is restricted to the outlined central Cairo area.
+            Delivery windows use local clock time on the departure date. The
+            example volume defaults are editable assumptions. Routing is
+            restricted to the outlined central Cairo area.
           </p>
         </section>
-        <section class="panel dispatch-panel" id="manifest-panel">
+        <section class="panel dispatch-panel" id="manifest-panel" hidden>
           <div class="section-head">
             <div>
-              <p class="eyebrow">03 / EXECUTION</p>
-              <h3>Dispatch manifest</h3>
+              <h3>Delivery schedule</h3>
             </div>
             <div class="map-buttons">
               <button id="save-current" class="secondary save-current" disabled>
                 Save dispatch</button
-              ><button id="download-csv" class="secondary" disabled>Export CSV</button
-              ><button id="download" class="secondary" disabled>Export JSON</button>
+              ><button id="download-csv" class="secondary" disabled>
+                Export CSV</button
+              ><button id="download" class="secondary" disabled>
+                Export JSON
+              </button>
             </div>
           </div>
           <div id="plan-description" class="fine">
-            Select and optimize a route to inspect stop order and estimated duration.
+            Select and optimize a route to inspect stop order and estimated
+            duration.
           </div>
-          <div id="operations-summary" class="operations-summary"></div>
+          <details id="schedule-details" class="advanced">
+            <summary>Schedule breakdown</summary>
+            <div id="operations-summary" class="operations-summary"></div>
+          </details>
           <details id="cost-panel" class="cost-panel">
             <summary>Estimate operating time cost</summary>
             <div class="cost-body">
@@ -284,11 +331,14 @@
                 step="0.01"
                 placeholder="Enter your own rate"
               />
-              <div><small>ESTIMATED TIME COST</small><strong id="cost-total">—</strong></div>
+              <div>
+                <small>ESTIMATED TIME COST</small
+                ><strong id="cost-total">—</strong>
+              </div>
             </div>
             <p class="fine">
-              Based on estimated vehicle duty time only. Excludes fuel, tolls, fixed costs and
-              real-world validation.
+              Based on estimated vehicle duty time only. Excludes fuel, tolls,
+              fixed costs and real-world validation.
             </p>
           </details>
           <div id="vehicle-cards" class="vehicle-cards"></div>
@@ -323,61 +373,64 @@
           </div>
         </section>
       </section>
-      <section id="saved-panel" class="panel saved-panel">
+      <section id="saved-panel" class="panel saved-panel" hidden>
         <div class="section-head">
           <div>
-            <p class="eyebrow">YOUR WORKSPACE</p>
             <h3>Saved dispatches</h3>
             <p class="fine">
-              Save a completed plan to reopen it in this browser. Nothing is uploaded.
+              Save a completed plan to reopen it in this browser. Nothing is
+              uploaded.
             </p>
           </div>
-          <span class="region-chip">Local only</span>
         </div>
         <div id="saved-results" class="saved-grid">
           <p class="fine">No saved dispatches yet.</p>
         </div>
       </section>
-      <section id="workspace-guide" class="panel guide-panel">
+      <section id="workspace-guide" class="panel guide-panel" hidden>
         <h3>Workspace guide</h3>
         <div class="guide-grid">
           <div>
             <strong>1. Choose your deliveries</strong>
             <p>
-              Select a demo dispatch, import a delivery CSV, or place stops directly on the map in
-              the supported Cairo area.
+              Select a demo dispatch, import a delivery CSV, or place stops
+              directly on the map in the supported Cairo area.
             </p>
           </div>
           <div>
             <strong>2. Plan the dispatch</strong>
             <p>
-              Choose vehicle count, capacity and delivery windows. Optimize to assign stops and
-              estimate arrival times.
+              Choose vehicle count, capacity and delivery windows. Optimize to
+              assign stops and estimate arrival times.
             </p>
           </div>
           <div>
             <strong>3. Review and share</strong>
             <p>
-              Inspect numbered stops on the map, filter the vehicle manifest, and export your plan.
+              Inspect numbered stops on the map, filter the vehicle manifest,
+              and export your plan.
             </p>
           </div>
         </div>
         <p class="fine">
-          This local pilot uses simulated delivery data and static road estimates. Street tiles
-          require internet and show road names, not live congestion. The offline map does not send
-          viewport requests. Custom CSVs remain local.
+          This local pilot uses simulated delivery data and static road
+          estimates. Street tiles require internet and show road names, not live
+          congestion. The offline map does not send viewport requests. Custom
+          CSVs remain local.
         </p>
       </section>
+
       <footer>
-        OptiMile · Local dispatch workspace <span>Simulation-trained pilot · Estimates only</span>
+        <span>OptiMile</span><span>Local route planning · v2</span>
       </footer>
     </main>
     <dialog id="save-dialog" aria-labelledby="save-title">
       <form id="save-form">
         <h3 id="save-title">Save dispatch</h3>
         <p class="fine">
-          This saves the estimated route, stops and timetable in your current browser, even after
-          closing the page. Only save records on a device you trust.
+          This saves the estimated route, stops and timetable in your current
+          browser, even after closing the page. Only save records on a device
+          you trust.
         </p>
         <label for="save-name">Dispatch name</label
         ><input
@@ -388,7 +441,8 @@
           placeholder="Morning Cairo dispatch"
         />
         <div class="dialog-actions">
-          <button id="save-cancel" class="secondary" type="button">Cancel</button
+          <button id="save-cancel" class="secondary" type="button">
+            Cancel</button
           ><button class="primary" type="submit">Save locally</button>
         </div>
       </form>

@@ -149,12 +149,23 @@ class V2PipelineTests(unittest.TestCase):
                 ):
                     client = TestClient(app)
                     self.assertTrue(client.get("/health").json()["ready"])
-                    self.assertNotIn(
-                        "metadata", client.get("/api/v2/dispatch/catalog").json()
+                    product_catalog = client.get("/api/v2/dispatch/catalog").json()
+                    self.assertNotIn("metadata", product_catalog)
+                    self.assertTrue(
+                        all("split" not in route for route in product_catalog["routes"])
                     )
                     self.assertEqual(
                         client.get("/api/v2/basemap").json()["schema_version"], 1
                     )
+                    preview = client.get(f"/api/v2/dispatch/preview/{m.route_id}")
+                    self.assertEqual(preview.status_code, 200)
+                    pd = preview.json()
+                    self.assertEqual(pd["status"], "preview")
+                    self.assertEqual(pd["routes"], [])
+                    self.assertEqual(pd["map"]["paths"], [])
+                    self.assertEqual(len(pd["stops"]), len(m.stops) + 1)
+                    self.assertNotIn("plan", pd)
+                    self.assertTrue(all("order" not in stop for stop in pd["stops"]))
                     route = client.post(
                         "/api/v2/plan",
                         json={
@@ -189,7 +200,8 @@ class V2PipelineTests(unittest.TestCase):
                     self.assertIn("Delivery volume needs", cap["plan"]["reason"])
                     self.assertIn("0.001 L", cap["plan"]["reason"])
                     automatic = client.post(
-                        "/api/v2/plan", json={"route_id": m.route_id, "vehicle_count": 3}
+                        "/api/v2/plan",
+                        json={"route_id": m.route_id, "vehicle_count": 3},
                     )
                     self.assertEqual(automatic.status_code, 200)
                     self.assertEqual(automatic.json()["status"], "feasible")
@@ -198,6 +210,19 @@ class V2PipelineTests(unittest.TestCase):
                         len(m.stops),
                     )
                     template = client.get("/api/v2/template")
+                    custom_preview = client.post(
+                        "/api/v2/dispatch/custom-preview",
+                        json={
+                            "stops_csv": template.text,
+                            "depot_lat": float(template.headers["x-depot-lat"]),
+                            "depot_lng": float(template.headers["x-depot-lng"]),
+                            "departure_date": template.headers["x-departure-date"],
+                            "departure_time": template.headers["x-departure-time"],
+                        },
+                    )
+                    self.assertEqual(custom_preview.status_code, 200)
+                    self.assertEqual(custom_preview.json()["input_kind"], "other")
+                    self.assertEqual(custom_preview.json()["routes"], [])
                     custom = client.post(
                         "/api/v2/custom-plan",
                         json={

@@ -94,7 +94,7 @@ from src.localization.schema import Depot, Stop
 
 WEB = Path(__file__).with_name("v2_web")
 ROOT = Path(__file__).resolve().parents[2]
-COLORS = ["#23d5b4", "#58a6ff", "#ffc46b", "#ca8bfa", "#fb7185", "#8bd450"]
+COLORS = ["#3478f6", "#f39a36", "#15a06e", "#9867df", "#e35a86", "#9b9c28"]
 
 
 def data_root():
@@ -174,8 +174,15 @@ def catalog():
 @app.get("/api/v2/dispatch/catalog")
 def dispatch_catalog():
     data = catalog()
+    # Keep held-out demos first without exposing research split labels to the product.
+    ranked = sorted(
+        data["routes"],
+        key=lambda route: {"test": 0, "val": 1, "train": 2}.get(route["split"], 3),
+    )
     return {
-        "routes": data["routes"],
+        "routes": [
+            {k: v for k, v in route.items() if k != "split"} for route in ranked
+        ],
         "routing_bounds": data["routing_bounds"],
         "health": {
             "ready": data["health"]["ready"],
@@ -413,7 +420,7 @@ CSV_FIELDS = (
 )
 
 
-def custom_manifest(payload):
+def custom_manifest(payload, *, preview=False):
     rows = csv.DictReader(io.StringIO(payload.stops_csv.lstrip("\ufeff")))
     if not rows.fieldnames or not set(CSV_FIELDS[:6]).issubset(rows.fieldnames):
         raise ValueError("CSV requires: " + ", ".join(CSV_FIELDS[:6]))
@@ -465,8 +472,76 @@ def custom_manifest(payload):
         departure_time=payload.departure_time,
         departure_timezone="Africa/Cairo",
     )
+    if preview:
+        return manifest
     base = road_matrix_for_manifest(graph, manifest)
     return manifest, base
+
+
+def dispatch_preview(manifest):
+    """Return only input points; no model inference or route optimization."""
+    graph_path = data_root() / "cairo_osm_road_graph_odbl.npz"
+    geometry = None
+    if graph_path.is_file():
+        labelled = (data_root() / "cairo_basemap.json.gz").is_file()
+        geometry = route_lines(
+            _graph(str(graph_path), graph_path.stat().st_mtime_ns),
+            manifest,
+            [],
+            max_background_edges=1000 if labelled else 16000,
+        )
+    return {
+        "route_id": manifest.route_id,
+        "input_kind": manifest.source_kind,
+        "status": "preview",
+        "departure_date": manifest.departure_date,
+        "departure_time": manifest.departure_time,
+        "stops": [
+            {
+                "id": manifest.depot.node_id,
+                "lat": manifest.depot.lat,
+                "lng": manifest.depot.lng,
+                "depot": True,
+            },
+            *[
+                {
+                    "id": s.stop_id,
+                    "lat": s.lat,
+                    "lng": s.lng,
+                    "packages": s.packages,
+                    "volume_cm3": s.volume_cm3,
+                    "has_time_window": s.has_time_window,
+                    "tw_start_h": s.tw_start_h,
+                    "tw_end_h": s.tw_end_h,
+                }
+                for s in manifest.stops
+            ],
+        ],
+        "routes": [],
+        "map": geometry,
+    }
+
+
+@app.get("/api/v2/dispatch/preview/{route_id}")
+def preview_route(route_id: str):
+    try:
+        item = route_index().get(route_id)
+        if item is None:
+            raise HTTPException(404, "Unknown demo dispatch.")
+        manifest = RouteManifest.from_dict(read_json(dataset_root() / item["manifest"]))
+        if manifest.source_kind != "simulation":
+            raise ValueError("Invalid demo dispatch provenance.")
+        return dispatch_preview(manifest)
+    except (ValueError, TypeError, KeyError, RuntimeError, FileNotFoundError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/v2/dispatch/custom-preview")
+def preview_custom(payload: CustomPlanRequest):
+    try:
+        return dispatch_preview(custom_manifest(payload, preview=True))
+    except (ValueError, TypeError, KeyError, RuntimeError, FileNotFoundError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.post("/api/v2/custom-plan")

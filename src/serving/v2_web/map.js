@@ -14,6 +14,7 @@ window.DispatchMap = (() => {
     markers,
     activeData,
     activeMode = "offline",
+    demoMode = "street",
     tileFailures = 0,
     selectedVehicle = "",
     compare = false,
@@ -24,7 +25,9 @@ window.DispatchMap = (() => {
     draftMove = null,
     draftBounds = null,
     lastMapWidth = 0,
-    resizeTimer = null;
+    lastMapHeight = 0,
+    resizeTimer = null,
+    animationFrame = null;
   const q = (id) => document.getElementById(id);
   const node = (tag, cls, label) => {
     const n = document.createElement(tag);
@@ -33,7 +36,7 @@ window.DispatchMap = (() => {
     return n;
   };
   const asLatLng = (path) => path.map(([lng, lat]) => [lat, lng]);
-  const colorFor = (p) => p.color || "#64748b";
+  const colorFor = (p) => p.color || "#222";
   const status = (text) => (q("map-status").textContent = text);
   function setup() {
     if (map) return;
@@ -109,11 +112,16 @@ window.DispatchMap = (() => {
       .catch(() => {});
 
     new ResizeObserver(() => {
-      const width = q("map").offsetWidth;
-      if (!map || !width) return;
+      const width = q("map").offsetWidth,
+        height = q("map").offsetHeight;
+      if (!map || !width || !height) return;
       const substantiallyChanged =
-        lastMapWidth > 0 && Math.abs(width - lastMapWidth) / lastMapWidth > 0.15;
+        (lastMapWidth > 0 &&
+          Math.abs(width - lastMapWidth) / lastMapWidth > 0.08) ||
+        (lastMapHeight > 0 &&
+          Math.abs(height - lastMapHeight) / lastMapHeight > 0.1);
       lastMapWidth = width;
+      lastMapHeight = height;
       map.invalidateSize({ pan: true, animate: false });
       if (substantiallyChanged && bounds && !draftMode) {
         clearTimeout(resizeTimer);
@@ -124,6 +132,7 @@ window.DispatchMap = (() => {
   function setMode(mode, failed = false) {
     setup();
     activeMode = mode;
+    if (activeData?.input_kind === "simulation") demoMode = mode;
     q("street-map").setAttribute("aria-pressed", String(mode === "street"));
     q("offline-map").setAttribute("aria-pressed", String(mode === "offline"));
     q("map-wrap").dataset.mode = mode;
@@ -167,7 +176,13 @@ window.DispatchMap = (() => {
         ...common,
         stroke: false,
         fillColor:
-          area.kind === "water" ? (dark ? "#25485f" : "#b3d9e9") : dark ? "#294842" : "#cde6c9",
+          area.kind === "water"
+            ? dark
+              ? "#25485f"
+              : "#b3d9e9"
+            : dark
+              ? "#294842"
+              : "#cde6c9",
         fillOpacity: 0.85,
       }).addTo(baseLayers);
     if (baseMapData.waterways?.length)
@@ -179,10 +194,10 @@ window.DispatchMap = (() => {
       }).addTo(baseLayers);
     // Draw minor roads first, then major arteries, with a soft road casing.
     const colors = dark
-      ? ["#c89e6c", "#af9368", "#9a9e9c", "#7891a5", "#506b80", "#41566a"]
+      ? ["#baaa86", "#a39a82", "#858580", "#727272", "#555555", "#444444"]
       : ["#e4b76c", "#e7ce94", "#e9dcb9", "#fafafa", "#fdfefe", "#f8fbfd"];
     const outlines = dark
-      ? ["#354659", "#354659", "#354659", "#354659", "#30485d", "#2b4357"]
+      ? ["#383838", "#383838", "#383838", "#383838", "#343434", "#333333"]
       : ["#c2b6a2", "#c7c1ae", "#c9c8bc", "#aabecb", "#bdcbd5", "#c8d5de"];
     const weights = [4.2, 3.7, 3.1, 2.3, 1.45, 0.9];
     for (let kind = 5; kind >= 0; kind--) {
@@ -214,7 +229,8 @@ window.DispatchMap = (() => {
       seen = new Set();
     let count = 0;
     for (const item of baseMapData.labels) {
-      if (zoom + 0.2 < item.zoom || !visible.contains(item.coordinates)) continue;
+      if (zoom + 0.2 < item.zoom || !visible.contains(item.coordinates))
+        continue;
       const pixel = map.latLngToContainerPoint(item.coordinates),
         key = Math.floor(pixel.x / 145) + ":" + Math.floor(pixel.y / 36);
       if (occupied.has(key) || seen.has(item.name)) continue;
@@ -241,7 +257,12 @@ window.DispatchMap = (() => {
     if (baseMapData) drawBase();
   }
   function fit() {
-    if (bounds) map.fitBounds(bounds, { padding: [34, 34], maxZoom: 16.5, animate: false });
+    if (bounds)
+      map.fitBounds(bounds, {
+        padding: [34, 34],
+        maxZoom: 16.5,
+        animate: false,
+      });
   }
   function popup(p) {
     const detail = node("div", "map-detail");
@@ -251,7 +272,11 @@ window.DispatchMap = (() => {
     );
     if (!p.depot) {
       detail.append(
-        node("p", null, `${p.vehicle || "Unassigned"} · sequence ${p.order ?? "—"}`),
+        node(
+          "p",
+          null,
+          `${p.vehicle || "Unassigned"} · sequence ${p.order ?? "—"}`,
+        ),
         node(
           "p",
           null,
@@ -259,11 +284,16 @@ window.DispatchMap = (() => {
         ),
       );
       const schedule =
-        activeData?.plan?.vehicle_routes?.find((v) => v.vehicle_id === p.vehicle)?.schedule ||
-        activeData?.plan?.vehicle_routes?.find((v) => v.vehicle_id === p.vehicle)
-          ?.diagnostic_schedule ||
+        activeData?.plan?.vehicle_routes?.find(
+          (v) => v.vehicle_id === p.vehicle,
+        )?.schedule ||
+        activeData?.plan?.vehicle_routes?.find(
+          (v) => v.vehicle_id === p.vehicle,
+        )?.diagnostic_schedule ||
         activeData?.plan?.schedule;
-      const arrival = schedule?.stops?.find((s) => s.stop_id === p.id)?.arrival_seconds;
+      const arrival = schedule?.stops?.find(
+        (s) => s.stop_id === p.id,
+      )?.arrival_seconds;
       if (Number.isFinite(arrival) && activeData?.departure_time) {
         const [h, m] = activeData.departure_time.split(":").map(Number);
         const total = h * 60 + m + Math.round(arrival / 60);
@@ -291,16 +321,22 @@ window.DispatchMap = (() => {
             (total >= 1440 ? " +" + Math.floor(total / 1440) + "d" : "")
           );
         };
-        detail.append(node("p", null, `Window ${fmt(p.tw_start_h)}–${fmt(p.tw_end_h)}`));
+        detail.append(
+          node("p", null, `Window ${fmt(p.tw_start_h)}–${fmt(p.tw_end_h)}`),
+        );
       }
     }
     return detail;
   }
   function marker(p) {
     const icon = document.createElement("div");
-    icon.className = p.depot ? "map-pin depot-pin" : "map-pin stop-pin";
-    icon.textContent = p.depot ? "D" : String(p.order ?? "·");
-    icon.style.setProperty("--pin", p.depot ? "#172d44" : colorFor(p));
+    icon.className = p.depot
+      ? "map-pin depot-pin"
+      : p.order
+        ? "map-pin stop-pin"
+        : "map-pin unassigned-pin";
+    icon.textContent = p.depot ? "D" : String(p.order ?? "");
+    icon.style.setProperty("--pin", p.depot ? "#141414" : colorFor(p));
     const m = L.marker([p.lat, p.lng], {
       icon: L.divIcon({
         html: icon,
@@ -317,30 +353,87 @@ window.DispatchMap = (() => {
     m._optimileVehicle = p.vehicle || "";
     return m;
   }
-  function draw() {
+  function cancelAnimation() {
+    if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+    animationFrame = null;
+  }
+  function draw(animate = false) {
+    cancelAnimation();
     if (!activeData) return;
     const data = activeData;
     routeLayers.clearLayers();
     baseline.clearLayers();
     markers.clearLayers();
-    const points = data.stops.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+    const points = data.stops.filter(
+      (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng),
+    );
+    const animated = [];
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     for (const route of data.map?.paths || []) {
       if (selectedVehicle && route.vehicle !== selectedVehicle) continue;
       const line = asLatLng(route.path);
-      L.polyline(line, {
-        color: "#162b41",
+      if (line.length < 2) continue;
+      const animatedRoute = animate && !reduce;
+      const initial = animatedRoute ? [line[0]] : line;
+      const border = L.polyline(initial, {
+        color: "#171717",
         weight: 7,
-        opacity: 0.9,
+        opacity: 0.78,
         lineJoin: "round",
         interactive: false,
       }).addTo(routeLayers);
-      L.polyline(line, {
+      const front = L.polyline(initial, {
         color: route.color,
         weight: 4.5,
         opacity: 1,
         lineJoin: "round",
         interactive: false,
       }).addTo(routeLayers);
+      if (animatedRoute) {
+        const cumulative = [0];
+        for (let i = 1; i < line.length; i++)
+          cumulative.push(
+            cumulative[i - 1] + map.distance(line[i - 1], line[i]),
+          );
+        animated.push({ line, cumulative, border, front });
+      }
+    }
+    q("map-wrap").dataset.routeState = animated.length
+      ? "animating"
+      : data.status === "preview"
+        ? "preview"
+        : data.status === "feasible"
+          ? "complete"
+          : "empty";
+    if (animated.length) {
+      const start = performance.now();
+      const tick = (now) => {
+        const progress = Math.min(1, (now - start) / 1150);
+        for (const { line, cumulative, border, front } of animated) {
+          const goal = cumulative[cumulative.length - 1] * progress;
+          let hi = 1;
+          while (hi < cumulative.length - 1 && cumulative[hi] < goal) hi++;
+          const lo = hi - 1;
+          const fraction =
+            cumulative[hi] > cumulative[lo]
+              ? (goal - cumulative[lo]) / (cumulative[hi] - cumulative[lo])
+              : 1;
+          const point = line[lo].map(
+            (value, j) =>
+              value +
+              (line[hi][j] - value) * Math.max(0, Math.min(1, fraction)),
+          );
+          const partial = progress === 1 ? line : [...line.slice(0, hi), point];
+          border.setLatLngs(partial);
+          front.setLatLngs(partial);
+        }
+        if (progress < 1) animationFrame = requestAnimationFrame(tick);
+        else {
+          animationFrame = null;
+          q("map-wrap").dataset.routeState = "complete";
+        }
+      };
+      animationFrame = requestAnimationFrame(tick);
     }
     if (compare && data.map?.baseline && !selectedVehicle)
       L.polyline(asLatLng(data.map.baseline.path), {
@@ -351,7 +444,8 @@ window.DispatchMap = (() => {
         interactive: false,
       }).addTo(baseline);
     for (const p of points)
-      if (p.depot || !selectedVehicle || p.vehicle === selectedVehicle) marker(p).addTo(markers);
+      if (p.depot || !selectedVehicle || p.vehicle === selectedVehicle)
+        marker(p).addTo(markers);
     const visible = points.filter(
       (p) => p.depot || !selectedVehicle || p.vehicle === selectedVehicle,
     );
@@ -364,7 +458,9 @@ window.DispatchMap = (() => {
     bounds = vertices.length ? L.latLngBounds(vertices) : null;
     const leg = q("legend");
     leg.replaceChildren(node("span", null, "◆ Depot"));
-    if (compare && data.map?.baseline) leg.append(node("span", null, "╌ Driver baseline"));
+    if (compare && data.map?.baseline)
+      leg.append(node("span", null, "╌ Driver baseline"));
+    if (!data.routes.length) leg.append(node("span", null, "● Delivery stop"));
     for (const r of data.routes) {
       const b = node("button", "legend-item"),
         dot = node("i");
@@ -381,7 +477,7 @@ window.DispatchMap = (() => {
       leg.append(b);
     }
   }
-  function render(data, baselineEnabled = false) {
+  function render(data, baselineEnabled = false, animate = false) {
     setup();
     draftMode = false;
     draftLayer.clearLayers();
@@ -390,7 +486,6 @@ window.DispatchMap = (() => {
       !activeData ||
       activeData.route_id !== data.route_id ||
       activeData.input_kind !== data.input_kind;
-    if (data.input_kind !== "simulation") setMode("offline");
     activeData = data;
     compare = baselineEnabled;
     selectedVehicle = "";
@@ -400,18 +495,43 @@ window.DispatchMap = (() => {
         data.map.roads.map((row) => asLatLng(row.path)),
         { color: "#91a3b5", weight: 1.2, opacity: 0.55, interactive: false },
       ).addTo(roads);
-    draw();
+    draw(animate);
     q("map-empty").hidden = Boolean(data.stops?.length);
     map.invalidateSize({ pan: false });
     fit();
     // Demo catalog explicitly uses public street tiles. User custom CSV stays
     // offline by default; Street button opt-in only exposes tile viewport.
-    if (data.input_kind !== "simulation") setMode("offline");
-    else if (newInput) setMode("street");
+    if (
+      data.input_kind !== "simulation" &&
+      (newInput || data.status === "preview")
+    )
+      setMode("offline");
+    else if (newInput) setMode(demoMode);
     else setMode(activeMode);
+  }
+  function clear() {
+    setup();
+    cancelAnimation();
+    activeData = null;
+    draftMode = false;
+    selectedVehicle = "";
+    compare = false;
+    for (const layer of [routeLayers, baseline, markers, draftLayer, roads])
+      layer.clearLayers();
+    bounds = null;
+    q("map-empty").hidden = false;
+    q("map-wrap").classList.remove("is-editing");
+    q("map-wrap").dataset.routeState = "empty";
+    q("legend").replaceChildren(
+      node("span", null, "◆ Depot"),
+      node("span", null, "● Delivery stop"),
+    );
+    setMode("offline");
   }
   function beginDraft(extent, onClick, onMove) {
     setup();
+    cancelAnimation();
+    q("map-wrap").dataset.routeState = "draft";
     draftMode = true;
     draftClick = onClick;
     draftMove = onMove;
@@ -445,7 +565,7 @@ window.DispatchMap = (() => {
     draftLayer.clearLayers();
     if (draftBounds)
       L.rectangle(draftBounds, {
-        color: "#0d8e7e",
+        color: "#397ce6",
         weight: 2,
         dashArray: "8 5",
         fill: false,
@@ -455,8 +575,12 @@ window.DispatchMap = (() => {
       ...(depot ? [[depot, "D", true]] : []),
       ...stops.map((p, i) => [p, String(i + 1), false]),
     ]) {
-      const icon = node("div", isDepot ? "map-pin depot-pin" : "map-pin stop-pin", label);
-      icon.style.setProperty("--pin", isDepot ? "#172d44" : "#2bc9aa");
+      const icon = node(
+        "div",
+        isDepot ? "map-pin depot-pin" : "map-pin stop-pin",
+        label,
+      );
+      icon.style.setProperty("--pin", isDepot ? "#141414" : "#3478f6");
       const m = L.marker([p.lat, p.lng], {
         draggable: true,
         icon: L.divIcon({
@@ -469,12 +593,15 @@ window.DispatchMap = (() => {
       });
       m.on("dragend", () => {
         const point = m.getLatLng();
-        if (draftMove) draftMove(isDepot ? "DEPOT" : p.id, point.lat, point.lng);
+        if (draftMove)
+          draftMove(isDepot ? "DEPOT" : p.id, point.lat, point.lng);
       });
       m.addTo(draftLayer);
     }
     const all = [...(depot ? [depot] : []), ...stops];
-    bounds = all.length ? L.latLngBounds(all.map((p) => [p.lat, p.lng])) : draftBounds;
+    bounds = all.length
+      ? L.latLngBounds(all.map((p) => [p.lat, p.lng]))
+      : draftBounds;
     q("legend").replaceChildren(
       node("span", null, "◆ Draft depot"),
       node("span", null, "● Draft delivery stops"),
@@ -507,12 +634,15 @@ window.DispatchMap = (() => {
       m = markers.getLayers().find((x) => x._optimileStop === id);
     }
     if (m) {
-      map.setView(m.getLatLng(), Math.max(15.5, map.getZoom()), { animate: false });
+      map.setView(m.getLatLng(), Math.max(15.5, map.getZoom()), {
+        animate: false,
+      });
       m.openPopup();
     }
   }
   function resize() {
-    if (map && q("map").offsetWidth) map.invalidateSize({ pan: true, animate: false });
+    if (map && q("map").offsetWidth)
+      map.invalidateSize({ pan: true, animate: false });
   }
   // Map-coordinate projection is used by the browser acceptance check to click
   // genuine public-road locations rather than arbitrary pixels.
@@ -522,6 +652,7 @@ window.DispatchMap = (() => {
   }
   return {
     render,
+    clear,
     fit,
     setCompare,
     selectVehicle,

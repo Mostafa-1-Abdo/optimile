@@ -97,7 +97,27 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             if screenshot_dir:
                 Path(screenshot_dir).mkdir(parents=True, exist_ok=True)
             page.goto(address, wait_until="domcontentloaded")
+            page.wait_for_function(
+                "document.getElementById('map-wrap').dataset.routeState === 'preview'"
+            )
+            page.wait_for_selector(".local-map-label")
+            assert page.locator(".unassigned-pin").count() > 2
+            assert not page.locator("#kpis").is_visible()
+            assert not any(u.endswith("/api/v2/plan") for u in product_requests)
+            shot("00_initial_preview.png")
+            page.evaluate("""() => {
+              window.routeStates = [];
+              const map = document.getElementById("map-wrap");
+              new MutationObserver(() => window.routeStates.push(map.dataset.routeState))
+                .observe(map, {attributes:true, attributeFilter:["data-route-state"]});
+            }""")
+            page.locator("#run").click()
             solved()
+            page.wait_for_function(
+                "document.getElementById('map-wrap').dataset.routeState === 'complete'"
+            )
+            assert "animating" in page.evaluate("window.routeStates")
+            assert page.locator(".unassigned-pin").count() == 0
             page.wait_for_selector(".local-map-label")
             assert page.locator("#map-wrap").get_attribute("data-mode") == "offline"
             assert page.locator(".local-map-label").count() > 5
@@ -138,8 +158,19 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.locator("#stops-table tr").first.click()
             page.wait_for_selector(".leaflet-popup")
             page.locator("#fit").click()
+            page.locator("#fullscreen").click()
+            page.wait_for_function(
+                "document.getElementById('fullscreen').getAttribute('aria-pressed') === 'true'"
+            )
+            assert page.locator("#map").bounding_box()["width"] > 1300
+            page.locator("#fit").click()
+            page.locator("#fullscreen").click()
+            page.wait_for_function(
+                "document.getElementById('fullscreen').getAttribute('aria-pressed') === 'false'"
+            )
             # Unequal capacities, route filtering, cost and exports.
             page.locator("#vehicles").fill("3")
+            page.locator("#fleet-options summary").click()
             page.locator("#individual").check()
             for i, value in enumerate([200, 170, 160]):
                 page.locator(f"#vehicle-capacity-{i}").fill(str(value))
@@ -159,6 +190,14 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
                 page.locator("#download-csv").click()
             assert "estimated_arrival" in Path(event.value.path()).read_text()
             shot("02_unequal_fleet.png")
+            page.locator("#vehicle-filter").select_option("")
+            page.locator("#fleet-options summary").click()
+            page.set_viewport_size({"width": 1366, "height": 768})
+            page.evaluate("window.scrollTo(0,0)")
+            page.wait_for_timeout(350)
+            if screenshot_dir:
+                page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_view.png"))
+            page.set_viewport_size({"width": 1440, "height": 1250})
             # Manual local creation; no new third-party tile requests.
             page.locator("#input-mode").select_option("manual")
             page.wait_for_timeout(500)
@@ -220,7 +259,10 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.locator('#save-form button[type="submit"]').click()
             assert page.locator("#saved-results .saved-card").count() == 1
             page.reload(wait_until="domcontentloaded")
-            solved()
+            page.wait_for_function(
+                "document.getElementById('map-wrap').dataset.routeState === 'preview'"
+            )
+            page.locator("#saved-link").click()
             assert page.locator("#saved-results .saved-card").count() == 1
             before = len(tiles)
             page.locator("#saved-results button", has_text="Open plan").click()
@@ -231,15 +273,21 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             )
             assert page.locator("#stops-table tr").count() == 3
             shot("04b_saved_dispatch.png")
+            page.locator("#saved-link").click()
             page.on("dialog", lambda dialog: dialog.accept())
             page.locator("#saved-results button", has_text="Delete").click()
             assert page.locator("#saved-results .saved-card").count() == 0
+            page.locator('nav button[data-page="planner"]').click()
             # CSV sample input is also local and contains no reference truth.
             page.locator("#input-mode").select_option("custom")
             page.locator("#sample").click()
             page.wait_for_function(
                 "document.getElementById('csv-info').textContent.includes('Synthetic sample loaded')"
             )
+            page.wait_for_function(
+                "document.getElementById('map-wrap').dataset.routeState === 'preview'"
+            )
+            assert page.locator(".unassigned-pin").count() >= 2
             before = len(tiles)
             page.locator("#run").click()
             solved()
@@ -260,7 +308,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             assert not issues, issues
             browser.close()
             print(
-                "PASS: named offline map, online-layer switch (mocked), product/research separation, unequal fleet, manual map editing, local saved dispatches, local CSV, ETA, costs, exports, dark/mobile."
+                "PASS: pre-optimization points, animated routes, fullscreen, named offline map, online-layer switch (mocked), product/research separation, unequal fleet, manual map editing, saved plans, CSV, ETA, costs, exports, dark/mobile."
             )
     finally:
         server.terminate()

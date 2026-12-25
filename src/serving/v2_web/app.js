@@ -8,7 +8,10 @@ const q = (id) => document.getElementById(id),
   };
 const num = (x, d = 0) =>
   Number.isFinite(x)
-    ? x.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d })
+    ? x.toLocaleString("en-US", {
+        maximumFractionDigits: d,
+        minimumFractionDigits: d,
+      })
     : "—";
 const duration = (s) => {
   if (!Number.isFinite(s)) return "—";
@@ -25,7 +28,9 @@ function clockETA(seconds, departure) {
     within = ((total % 1440) + 1440) % 1440,
     hour = String(Math.floor(within / 60)).padStart(2, "0"),
     minute = String(within % 60).padStart(2, "0");
-  return hour + ":" + minute + (days ? (days > 0 ? " +" : " ") + days + "d" : "");
+  return (
+    hour + ":" + minute + (days ? (days > 0 ? " +" : " ") + days + "d" : "")
+  );
 }
 let catalog = null,
   last = null,
@@ -39,12 +44,18 @@ let catalog = null,
   draftCounter = 0,
   drafting = false,
   individualValues = [],
-  explicitRun = false;
+  requestGeneration = 0,
+  previewData = null,
+  isSolving = false;
 async function api(path, options = {}) {
   const res = await fetch(path, options);
   const body = await res.json();
   if (!res.ok)
-    throw Error(typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail));
+    throw Error(
+      typeof body.detail === "string"
+        ? body.detail
+        : JSON.stringify(body.detail),
+    );
   return body;
 }
 function notice(text, error = false) {
@@ -65,11 +76,12 @@ function setTheme(dark) {
     localStorage.setItem("optimile-theme", dark ? "dark" : "light");
   } catch (e) {}
 }
-theme.onclick = () => setTheme(document.documentElement.dataset.theme !== "dark");
+theme.onclick = () =>
+  setTheme(document.documentElement.dataset.theme !== "dark");
 try {
-  setTheme(localStorage.getItem("optimile-theme") === "dark");
+  setTheme(localStorage.getItem("optimile-theme") !== "light");
 } catch (e) {
-  setTheme(false);
+  setTheme(true);
 }
 function downloadFile(contents, type, name) {
   const url = URL.createObjectURL(new Blob([contents], { type })),
@@ -83,14 +95,17 @@ function filteredRows() {
   const v = q("vehicle-filter").value,
     search = q("stop-filter").value.trim().toLowerCase();
   return manifestRows.filter(
-    (r) => (!v || r.vehicle === v) && (!search || r.id.toLowerCase().includes(search)),
+    (r) =>
+      (!v || r.vehicle === v) &&
+      (!search || r.id.toLowerCase().includes(search)),
   );
 }
 function renderManifest() {
   const body = q("stops-table");
   body.replaceChildren();
   const filtered = filteredRows();
-  q("visible-stops").textContent = `${filtered.length} / ${manifestRows.length} stops`;
+  q("visible-stops").textContent =
+    `${filtered.length} / ${manifestRows.length} stops`;
   for (const r of filtered) {
     const tr = el("tr", "stop-row");
     tr.tabIndex = 0;
@@ -102,7 +117,15 @@ function renderManifest() {
         DispatchMap.focusStop(r.id);
       }
     };
-    for (const v of [r.order, r.vehicle, r.id, r.packages, r.service, r.eta, r.window])
+    for (const v of [
+      r.order,
+      r.vehicle,
+      r.id,
+      r.packages,
+      r.service,
+      r.eta,
+      r.window,
+    ])
       tr.append(el("td", null, v));
     const td = el("td"),
       pill = el(
@@ -169,7 +192,10 @@ function costEstimate() {
   const raw = q("hour-cost").value,
     rate = Number(raw);
   q("cost-total").textContent =
-    raw !== "" && Number.isFinite(rate) && rate >= 0 && Number.isFinite(estimatedDutyHours)
+    raw !== "" &&
+    Number.isFinite(rate) &&
+    rate >= 0 &&
+    Number.isFinite(estimatedDutyHours)
       ? num(estimatedDutyHours * rate, 2) + " EGP"
       : "—";
 }
@@ -182,7 +208,9 @@ function scheduleMetrics(schedules, data) {
   if (!schedules.length) return;
   const all = schedules.flatMap((s) => s.stops || []);
   const known = schedules.every((s) => Number.isFinite(s.completion_seconds));
-  const peak = known ? Math.max(...schedules.map((s) => s.completion_seconds)) : null;
+  const peak = known
+    ? Math.max(...schedules.map((s) => s.completion_seconds))
+    : null;
   estimatedDutyHours = known
     ? schedules.reduce((n, s) => n + s.completion_seconds, 0) / 3600
     : null;
@@ -212,16 +240,23 @@ function setKPIs(values) {
     .querySelectorAll("strong")
     .forEach((n, i) => (n.textContent = values[i] ?? "—"));
 }
-function renderPlan(data) {
+function renderPlan(data, animate = false) {
   last = data;
   SavedDispatches.setCurrent(data.status === "feasible" ? data : null);
   drafting = false;
   showBaseline = false;
   q("baseline").disabled = !data.map?.baseline;
+  q("baseline").hidden = !data.map?.baseline;
   q("baseline").setAttribute("aria-pressed", "false");
   q("download").disabled = false;
   q("download-csv").disabled = data.status !== "feasible";
-  DispatchMap.render(data, false);
+  DispatchMap.render(data, false, animate && data.status === "feasible");
+  const feasible = data.status === "feasible";
+  q("kpis").hidden = !feasible;
+  q("manifest-panel").hidden = !feasible;
+  q("manifest-link").hidden = !feasible;
+  q("map-stage").textContent = feasible ? "Routes ready" : "Review dispatch";
+  if (feasible) q("draft-panel").hidden = true;
   const p = data.plan,
     cards = q("vehicle-cards"),
     filter = q("vehicle-filter");
@@ -236,7 +271,8 @@ function renderPlan(data) {
   if (data.status !== "feasible") {
     setKPIs(["—", "—", "0", "0"]);
     q("plan-description").textContent =
-      p.reason || "No feasible plan found. Try more capacity or disable hard windows.";
+      p.reason ||
+      "No feasible plan found. Try more capacity or disable hard windows.";
     renderManifest();
     return;
   }
@@ -247,7 +283,8 @@ function renderPlan(data) {
   let msg = "Dispatch optimized. ";
   if (data.synthetic_driver_drive_seconds > 0) {
     const saving =
-      ((data.synthetic_driver_drive_seconds - data.simulated_reference_drive_seconds) /
+      ((data.synthetic_driver_drive_seconds -
+        data.simulated_reference_drive_seconds) /
         data.synthetic_driver_drive_seconds) *
       100;
     msg += `Synthetic reference saving: ${num(saving, 1)}% vs simulated driver. `;
@@ -257,14 +294,19 @@ function renderPlan(data) {
         ? "Custom local input — no reference score. "
         : "Fleet drive time is the sum across vehicles. ";
   if (p.capacity_only)
-    msg += "Arrival estimates are diagnostic; delivery windows were not enforced. ";
-  msg += "Simulation-trained estimates, not measured results.";
+    msg +=
+      "Arrival estimates are diagnostic; delivery windows were not enforced. ";
+  // A persistent concise pilot disclosure appears beneath the map.
+  msg = msg.trim();
   q("plan-description").textContent = msg;
   const scheduled = [],
     schedules = new Map((p.vehicle_routes || []).map((v) => [v.vehicle_id, v]));
   for (const r of routes) {
     const v = schedules.get(r.vehicle),
-      sc = v?.schedule || v?.diagnostic_schedule || (!p.vehicle_routes ? p.schedule : null);
+      sc =
+        v?.schedule ||
+        v?.diagnostic_schedule ||
+        (!p.vehicle_routes ? p.schedule : null);
     if (sc) scheduled.push(sc);
     const option = el("option", null, r.vehicle);
     option.value = r.vehicle;
@@ -307,7 +349,9 @@ function renderPlan(data) {
           ? `${clockETA(s.tw_start_h * 3600, data.departure_time)}–${clockETA(s.tw_end_h * 3600, data.departure_time)}`
           : "Anytime",
         hasWindow: s.has_time_window,
-        late: Number.isFinite(t?.lateness_seconds) ? t.lateness_seconds > 0 : null,
+        late: Number.isFinite(t?.lateness_seconds)
+          ? t.lateness_seconds > 0
+          : null,
       });
     }
   }
@@ -328,7 +372,7 @@ function renderPlan(data) {
 function renderRouteInfo() {
   const r = catalog?.routes.find((x) => x.id === q("route").value);
   q("route-info").textContent = r
-    ? `${r.date} · ${r.departure} · ${r.stops} stops · ${num(r.volume_cm3 / 1000, 1)} L`
+    ? `${r.date} · ${r.departure.slice(0, 5)} · ${num(r.volume_cm3 / 1000, 1)} L`
     : "";
 }
 function controls() {
@@ -337,10 +381,16 @@ function controls() {
   q("catalog-fields").hidden = manual || custom;
   q("custom-fields").hidden = !custom;
   q("manual-fields").hidden = !manual;
-  q("draft-panel").hidden = !manual;
+  q("draft-panel").hidden =
+    !manual || (last?.status === "feasible" && !drafting);
   q("route").required = !manual && !custom;
   for (const id of ["manual-date", "manual-time"]) q(id).required = manual;
-  for (const id of ["depot-lat", "depot-lng", "departure-date", "departure-time"])
+  for (const id of [
+    "depot-lat",
+    "depot-lng",
+    "departure-date",
+    "departure-time",
+  ])
     q(id).required = custom;
   const count = Number(q("vehicles").value),
     fleet = count > 1;
@@ -353,12 +403,18 @@ function controls() {
   if (different) renderIndividual(count);
 }
 function discardPlan() {
+  requestGeneration++;
   last = null;
+  q("kpis").hidden = true;
+  q("manifest-panel").hidden = true;
+  q("manifest-link").hidden = true;
+  q("map-stage").textContent = "Ready to plan";
   SavedDispatches.setCurrent(null);
   manifestRows = [];
   q("download").disabled = true;
   q("download-csv").disabled = true;
   q("baseline").disabled = true;
+  q("baseline").hidden = true;
   q("vehicle-cards").replaceChildren();
   q("operations-summary").replaceChildren();
   q("vehicle-filter").replaceChildren(el("option", null, "All vehicles"));
@@ -377,12 +433,15 @@ function setDraftAction(action) {
 }
 function validPoint(lat, lng) {
   const b = catalog?.routing_bounds;
-  return b && lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east;
+  return (
+    b && lat >= b.south && lat <= b.north && lng >= b.west && lng <= b.east
+  );
 }
 function draftPoint(lat, lng) {
   return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
 }
 function addDraftPoint(lat, lng) {
+  if (isSolving) return;
   if (!validPoint(lat, lng)) {
     notice("Choose a point inside the outlined Cairo routing area.", true);
     return;
@@ -409,6 +468,10 @@ function addDraftPoint(lat, lng) {
   notice("Draft changed · optimize when ready");
 }
 function moveDraftPoint(id, lat, lng) {
+  if (isSolving) {
+    updateDraft();
+    return;
+  }
   if (!validPoint(lat, lng)) {
     notice("That point is outside the supported Cairo area.", true);
     updateDraft();
@@ -425,6 +488,8 @@ function beginDraft() {
   if (!catalog) return;
   discardPlan();
   drafting = true;
+  q("draft-panel").hidden = false;
+  q("map-stage").textContent = "Add delivery points";
   DispatchMap.beginDraft(catalog.routing_bounds, addDraftPoint, moveDraftPoint);
   updateDraft();
   notice("Draft mode · select the depot and delivery streets");
@@ -480,12 +545,21 @@ function updateDraft() {
     tr.append(td);
     q("draft-table").append(tr);
   }
-  if (drafting) DispatchMap.renderDraft(draftDepot, draftStops);
+  if (drafting) {
+    DispatchMap.renderDraft(draftDepot, draftStops);
+    q("map-stage").textContent = draftStops.length
+      ? draftStops.length + " stops selected"
+      : "Add delivery points";
+    q("run").disabled =
+      isSolving || !catalog?.health.ready || !draftDepot || !draftStops.length;
+  }
 }
 function manualCSV() {
   if (!draftDepot) throw Error("Place a depot on the map first.");
   if (!draftStops.length) throw Error("Add at least one delivery stop.");
-  const rows = ["stop_id,lat,lng,packages,volume_cm3,max_pkg_volume_cm3,tw_start_h,tw_end_h"];
+  const rows = [
+    "stop_id,lat,lng,packages,volume_cm3,max_pkg_volume_cm3,tw_start_h,tw_end_h",
+  ];
   for (const s of draftStops) {
     const packs = Number(s.packages),
       vol = Number(s.volume),
@@ -499,7 +573,10 @@ function manualCSV() {
       large <= 0 ||
       large > vol
     )
-      throw Error(s.id + ": enter valid parcels and volumes (largest parcel cannot exceed total).");
+      throw Error(
+        s.id +
+          ": enter valid parcels and volumes (largest parcel cannot exceed total).",
+      );
     const clock = (v) => {
       const [h, m] = v.split(":").map(Number);
       return h * 60 + m;
@@ -511,7 +588,9 @@ function manualCSV() {
           !Number.isFinite(clock(s.end)) ||
           clock(s.end) <= clock(s.start)))
     )
-      throw Error(s.id + ": enter both local window times with closing after opening.");
+      throw Error(
+        s.id + ": enter both local window times with closing after opening.",
+      );
     const departure = clock(q("manual-time").value);
     if (s.end && clock(s.end) <= departure)
       throw Error(s.id + ": delivery window closes before departure.");
@@ -542,7 +621,10 @@ q("place-stop").onclick = () => {
 };
 q("edit-draft").onclick = beginDraft;
 q("clear-draft").onclick = () => {
-  if ((draftDepot || draftStops.length) && !confirm("Clear the current unsaved delivery draft?"))
+  if (
+    (draftDepot || draftStops.length) &&
+    !confirm("Clear the current unsaved delivery draft?")
+  )
     return;
   draftDepot = null;
   draftStops = [];
@@ -550,6 +632,77 @@ q("clear-draft").onclick = () => {
   setDraftAction("depot");
   beginDraft();
 };
+function customInput() {
+  if (!customCSV) return null;
+  const fields = ["depot-lat", "depot-lng", "departure-date", "departure-time"];
+  if (fields.some((id) => !q(id).value || !q(id).checkValidity())) return null;
+  return {
+    stops_csv: customCSV,
+    depot_lat: Number(q("depot-lat").value),
+    depot_lng: Number(q("depot-lng").value),
+    departure_date: q("departure-date").value,
+    departure_time: q("departure-time").value,
+  };
+}
+async function refreshPreview() {
+  const mode = q("input-mode").value;
+  if (mode === "manual") return;
+  discardPlan();
+  const ticket = requestGeneration;
+  previewData = null;
+  DispatchMap.endDraft();
+  DispatchMap.clear();
+  q("map-stage").textContent = "Loading points";
+  q("run").disabled = true;
+  try {
+    let data;
+    if (mode === "catalog" && q("route").value) {
+      data = await api(
+        "/api/v2/dispatch/preview/" + encodeURIComponent(q("route").value),
+      );
+    } else if (mode === "custom" && customInput()) {
+      data = await api("/api/v2/dispatch/custom-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(customInput()),
+      });
+    } else {
+      q("map-stage").textContent = "Select deliveries";
+      notice("Upload a CSV and enter the depot and departure time.");
+      return;
+    }
+    if (ticket !== requestGeneration) return;
+    previewData = data;
+    DispatchMap.render(data);
+    const count = data.stops.filter((p) => !p.depot).length;
+    q("map-stage").textContent = count + " stops selected";
+    q("run").disabled = !catalog?.health.ready;
+    notice(
+      catalog?.health.ready
+        ? "Ready to optimize."
+        : "Extract the complete V2 bundle to enable optimization.",
+      !catalog?.health.ready,
+    );
+  } catch (err) {
+    if (ticket === requestGeneration) {
+      q("map-stage").textContent = "Review input";
+      notice(err.message, true);
+    }
+  }
+}
+function invalidateForFleet() {
+  if (!last) return;
+  if (q("input-mode").value === "manual") beginDraft();
+  else {
+    discardPlan();
+    if (previewData) {
+      DispatchMap.render(previewData);
+      q("map-stage").textContent =
+        previewData.stops.filter((p) => !p.depot).length + " stops selected";
+      notice("Fleet updated. Optimize to calculate new routes.");
+    } else refreshPreview();
+  }
+}
 q("input-mode").onchange = () => {
   controls();
   if (q("input-mode").value === "manual") {
@@ -567,8 +720,7 @@ q("input-mode").onchange = () => {
   } else {
     drafting = false;
     DispatchMap.endDraft();
-    discardPlan();
-    notice("Choose a delivery input and optimize dispatch.");
+    refreshPreview();
   }
 };
 q("csv").onchange = async () => {
@@ -576,11 +728,13 @@ q("csv").onchange = async () => {
     const file = q("csv").files[0];
     if (!file) {
       customCSV = null;
+      refreshPreview();
       return;
     }
     if (file.size > 100000) throw Error("CSV exceeds 100 KB.");
     customCSV = await file.text();
     q("csv-info").textContent = file.name + " · ready";
+    refreshPreview();
   } catch (e) {
     customCSV = null;
     notice(e.message, true);
@@ -595,11 +749,13 @@ q("sample").onclick = async () => {
     q("depot-lng").value = r.headers.get("X-Depot-Lng");
     q("departure-date").value = r.headers.get("X-Departure-Date");
     q("departure-time").value = r.headers.get("X-Departure-Time");
-    q("csv-info").textContent = "Synthetic sample loaded · edit or upload your own CSV";
+    q("csv-info").textContent =
+      "Synthetic sample loaded · edit or upload your own CSV";
     const a = el("a", null, "Download sample");
     a.href = "/api/v2/template";
     a.download = "optimile_cairo_sample_stops.csv";
     q("csv-info").append(el("br"), a);
+    refreshPreview();
   } catch (e) {
     notice(e.message, true);
   }
@@ -615,41 +771,77 @@ function renderIndividual(count) {
     input.type = "number";
     input.min = "1";
     input.max = "100000";
-    input.step = "0.1";
+    input.step = "any";
     input.required = true;
     input.id = "vehicle-capacity-" + i;
     label.htmlFor = input.id;
     input.value = individualValues[i] ?? q("capacity").value ?? "";
     input.placeholder = "Capacity";
-    input.oninput = () => (individualValues[i] = input.value);
+    input.oninput = () => {
+      individualValues[i] = input.value;
+      invalidateForFleet();
+    };
     box.append(label, input);
     host.append(box);
   }
 }
-q("route").onchange = renderRouteInfo;
-q("vehicles").oninput = controls;
-q("windows").onchange = controls;
-q("individual").onchange = () => {
-  if (!q("individual").checked) q("individual-fields").replaceChildren();
+q("route").onchange = () => {
+  renderRouteInfo();
+  refreshPreview();
+};
+q("vehicles").oninput = () => {
+  invalidateForFleet();
   controls();
 };
-q("capacity").oninput = controls;
-q("run").onclick = () => (explicitRun = true);
+q("windows").onchange = () => {
+  invalidateForFleet();
+  controls();
+};
+for (const id of ["depot-lat", "depot-lng", "departure-date", "departure-time"])
+  q(id).onchange = refreshPreview;
+for (const id of ["manual-date", "manual-time"])
+  q(id).onchange = () => {
+    if (last) beginDraft();
+  };
+q("individual").onchange = () => {
+  if (!q("individual").checked) q("individual-fields").replaceChildren();
+  invalidateForFleet();
+  controls();
+};
+q("capacity").oninput = () => {
+  invalidateForFleet();
+  controls();
+};
 q("plan-form").onsubmit = async (e) => {
   e.preventDefault();
-  const revealMap = explicitRun;
-  explicitRun = false;
+  const ticket = ++requestGeneration;
+  isSolving = true;
   q("run").disabled = true;
+  const disabledFields = [
+    ...q("plan-form").querySelectorAll("input, select, button"),
+  ].filter((field) => !field.disabled);
+  disabledFields.forEach((field) => (field.disabled = true));
+  const draftFields = [
+    ...q("draft-table").querySelectorAll("input,button"),
+    q("edit-draft"),
+    q("clear-draft"),
+  ];
+  const enabledDraftFields = draftFields.filter((field) => !field.disabled);
+  enabledDraftFields.forEach((field) => (field.disabled = true));
   q("run").textContent = "Optimizing…";
-  notice("Running models and computing routes on the local road network…");
+  notice("Optimizing your delivery routes…");
+  q("map-stage").textContent = "Optimizing…";
   try {
     const manual = q("input-mode").value === "manual",
       custom = q("input-mode").value === "custom";
-    if (custom && !customCSV) throw Error("Upload a CSV or load the sample first.");
+    if (custom && !customCSV)
+      throw Error("Upload a CSV or load the sample first.");
     const body = {
       vehicle_count: Number(q("vehicles").value),
       capacity_cm3:
-        q("capacity").disabled || !q("capacity").value ? null : Number(q("capacity").value) * 1000,
+        q("individual").checked || !q("capacity").value
+          ? null
+          : Number(q("capacity").value) * 1000,
       enforce_windows: q("windows").checked,
     };
     if (q("individual").checked) {
@@ -674,27 +866,41 @@ q("plan-form").onsubmit = async (e) => {
         departure_time: q("departure-time").value,
       });
     else body.route_id = q("route").value;
-    const result = await api(custom || manual ? "/api/v2/custom-plan" : "/api/v2/plan", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    renderPlan(result);
-    if (revealMap && innerWidth <= 700)
+    const result = await api(
+      custom || manual ? "/api/v2/custom-plan" : "/api/v2/plan",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    if (ticket !== requestGeneration) return;
+    renderPlan(result, true);
+    if (innerWidth <= 700)
       q("map-wrap").scrollIntoView({ behavior: "smooth", block: "center" });
     notice(
       result.status === "feasible"
         ? custom || manual
-          ? "Dispatch plan generated · estimated schedule only"
-          : "Dispatch plan generated · synthetic reference only"
+          ? "Dispatch plan generated."
+          : "Dispatch plan generated."
         : result.plan.reason || "No feasible plan found",
       result.status !== "feasible",
     );
   } catch (e) {
-    notice(e.message, true);
+    if (ticket === requestGeneration) {
+      notice(e.message, true);
+      q("map-stage").textContent = "Review input";
+    }
   } finally {
-    q("run").disabled = false;
-    q("run").textContent = "Optimize dispatch →";
+    isSolving = false;
+    disabledFields.forEach((field) => (field.disabled = false));
+    enabledDraftFields.forEach((field) => (field.disabled = false));
+    controls();
+    q("run").disabled =
+      !catalog?.health.ready ||
+      (q("input-mode").value === "manual" &&
+        (!draftDepot || !draftStops.length));
+    q("run").textContent = "Optimize routes ↗";
   }
 };
 q("download").onclick = () => {
@@ -716,9 +922,83 @@ q("download").onclick = () => {
     last.route_id + "-dispatch-plan.json",
   );
 };
-q("manifest-link").onclick = () => q("manifest-panel").scrollIntoView({ behavior: "smooth" });
+q("manifest-link").onclick = () =>
+  q("manifest-panel").scrollIntoView({ behavior: "smooth" });
+const navButtons = [
+  document.querySelector('nav button[data-page="planner"]'),
+  q("saved-link"),
+  q("help-link"),
+];
+function showPage(page) {
+  for (const [name, id, button] of [
+    ["planner", "planner", navButtons[0]],
+    ["saved", "saved-panel", navButtons[1]],
+    ["help", "workspace-guide", navButtons[2]],
+  ]) {
+    q(id).hidden = name !== page;
+    button.classList.toggle("active", name === page);
+    if (name === page) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  window.scrollTo({ top: 0, behavior: "instant" });
+  if (page === "planner") setTimeout(DispatchMap.resize, 50);
+}
+const mapPanel = document.querySelector(".map-panel");
+let fauxFullscreen = false;
+function fullscreenState(active) {
+  q("fullscreen").setAttribute("aria-pressed", String(active));
+  q("fullscreen").textContent = active ? "Exit full screen" : "⛶ Full screen";
+  setTimeout(() => {
+    DispatchMap.resize();
+    DispatchMap.fit();
+  }, 90);
+}
+q("fullscreen").onclick = async () => {
+  if (document.fullscreenElement === mapPanel) {
+    await document.exitFullscreen();
+    return;
+  }
+  if (fauxFullscreen) {
+    fauxFullscreen = false;
+    mapPanel.classList.remove("expanded-map");
+    document.body.classList.remove("map-expanded");
+    fullscreenState(false);
+    return;
+  }
+  try {
+    if (!mapPanel.requestFullscreen) throw Error("Fullscreen API unavailable");
+    await mapPanel.requestFullscreen();
+  } catch {
+    fauxFullscreen = true;
+    mapPanel.classList.add("expanded-map");
+    document.body.classList.add("map-expanded");
+    fullscreenState(true);
+  }
+};
+document.addEventListener("fullscreenchange", () =>
+  fullscreenState(document.fullscreenElement === mapPanel),
+);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && fauxFullscreen) q("fullscreen").click();
+});
+
 SavedDispatches.init((data) => {
-  q("input-mode").value = data.input_kind === "simulation" ? "catalog" : "custom";
+  requestGeneration++;
+  previewData = null;
+  showPage("planner");
+  q("input-mode").value =
+    data.input_kind === "simulation" ? "catalog" : "custom";
+  const restoredVehicles = data.plan.vehicle_routes || [];
+  q("vehicles").value = data.plan.vehicle_count || data.routes.length || 1;
+  const restoredCapacities = restoredVehicles.map((v) => v.capacity_cm3 / 1000);
+  const unequal =
+    restoredCapacities.length > 1 && new Set(restoredCapacities).size > 1;
+  q("capacity").value =
+    restoredCapacities.length && !unequal ? restoredCapacities[0] : "";
+  individualValues = restoredCapacities.map(String);
+  q("individual").checked = unequal;
+  q("individual-fields").replaceChildren();
+  q("windows").checked = data.plan.capacity_only === false;
   controls();
   drafting = false;
   DispatchMap.endDraft();
@@ -739,36 +1019,37 @@ SavedDispatches.init((data) => {
     q("departure-time").value = data.departure_time || "";
   }
   renderPlan(data);
-  notice("Saved dispatch restored · select a new input to calculate another plan");
+  notice(
+    "Saved dispatch restored · select a new input to calculate another plan",
+  );
   window.scrollTo({ top: 0, behavior: "smooth" });
 }, notice);
-q("help-link").onclick = () => q("workspace-guide").scrollIntoView({ behavior: "smooth" });
-document.querySelector('nav button[data-page="planner"]').onclick = () =>
-  window.scrollTo({ top: 0, behavior: "smooth" });
+q("saved-link").onclick = () => showPage("saved");
+q("help-link").onclick = () => showPage("help");
+navButtons[0].onclick = () => showPage("planner");
 (async () => {
   try {
     catalog = await api("/api/v2/dispatch/catalog");
     q("route").replaceChildren();
-    for (const split of ["test", "val", "train"]) {
-      const g = el("optgroup");
-      g.label = split.toUpperCase();
-      for (const r of catalog.routes.filter((x) => x.split === split)) {
-        const option = el("option", null, `${r.id} · ${r.stops} stops`);
-        option.value = r.id;
-        g.append(option);
-      }
-      q("route").append(g);
+    for (const [index, route] of catalog.routes.entries()) {
+      const option = el(
+        "option",
+        null,
+        `Cairo demo ${String(index + 1).padStart(2, "0")} · ${route.stops} stops`,
+      );
+      option.value = route.id;
+      q("route").append(option);
     }
     renderRouteInfo();
     controls();
     q("run").disabled = !catalog.health.ready;
     notice(
       catalog.health.ready
-        ? "Ready · local artifacts loaded · Cairo synthetic pilot"
+        ? "Ready to plan."
         : "Missing trained artifacts. Extract the complete V2 bundle.",
       !catalog.health.ready,
     );
-    if (catalog.health.ready) q("plan-form").requestSubmit();
+    refreshPreview();
   } catch (e) {
     notice(e.message, true);
   }
