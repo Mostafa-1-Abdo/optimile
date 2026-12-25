@@ -1,9 +1,8 @@
-# Offline data preparation and notebook experiments (not required for serving).
--r requirements-serving.txt
-ijson
-pyarrow
-tqdm
-xgboost
-matplotlib
-seaborn
-jupyterlab
+# Optional: data preparation, model benchmarking and tracking.
+-r requirements.txt
+pyarrow==26.0.1
+osmium>=4,<5
+lightgbm==4.7.0
+xgboost==3.5.0
+catboost==1.2.10
+mlflow==3.19.0
