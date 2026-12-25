@@ -118,6 +118,13 @@ def make_parser():
     schedule.add_argument("--assumed-service-seconds", type=float)
     schedule.add_argument("--out")
 
+    windows = commands.add_parser("solve-time-windows", help="Optional single-vehicle OR-Tools baseline with hard delivery windows.")
+    windows.add_argument("--manifest", required=True)
+    windows.add_argument("--matrix", required=True)
+    windows.add_argument("--assumed-service-seconds", type=float)
+    windows.add_argument("--time-limit-seconds", type=int, default=5)
+    windows.add_argument("--out")
+
     bench = commands.add_parser("benchmark", help="Optimize and evaluate supplied directed matrices.")
     bench.add_argument("--manifest", required=True)
     bench.add_argument("--matrix", required=True)
@@ -216,6 +223,12 @@ def main(argv=None) -> int:
                                      TravelMatrix.from_dict(read_json(args.matrix)), sequence,
                                      service_source=args.service_source,
                                      assumed_service_seconds=args.assumed_service_seconds)
+        elif args.command == "solve-time-windows":
+            from src.routing.time_windows import solve_time_windows
+            data = solve_time_windows(RouteManifest.from_dict(read_json(args.manifest)),
+                                      TravelMatrix.from_dict(read_json(args.matrix)),
+                                      assumed_service_seconds=args.assumed_service_seconds,
+                                      time_limit_seconds=args.time_limit_seconds)
         elif args.command == "benchmark":
             data = _run_case(args.manifest, args.matrix, args.reference_matrix, args)
         else:

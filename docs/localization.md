@@ -163,6 +163,16 @@ python -m src.localization evaluate-schedule --manifest workspace/localization/c
 
 This computes arrival, waiting, service start, service duration, departure, and lateness relative to departure. A known window constrains the **start of service**, not the end; early arrivals wait. Unknown windows and service duration are not silently treated as zero; downstream schedule times become unknown. A known violation is reported even when later stops cannot be evaluated. If intentionally simulating a fixed missing service duration, specify `--assumed-service-seconds` and the output records the assumptions. `--service-source observed` is for retrospective diagnostics only and does not automatically mix planned and observed labels. This is a diagnostic, not hard-window optimization; results are conditional on the supplied matrix and service assumptions.
 
+### Experimental hard time-window baseline
+
+For routes with **explicit known windows or explicit no-window stops** and known planned service, an optional OR-Tools baseline can search for an open single-vehicle route that does not start service late:
+
+```bash
+python -m src.localization solve-time-windows --manifest workspace/localization/company_route.json --matrix workspace/localization/road_matrix.json --time-limit-seconds 5 --out workspace/localization/constrained_route.json
+```
+
+This is separate from the unconstrained benchmark and V1 PPO. Missing planned service may only be replaced by an explicitly declared `--assumed-service-seconds`; unknown window bounds are rejected. It minimizes matrix-based drive time subject to service-start windows, with waiting allowed; a conservative millisecond representation and an independent schedule check guard against accepting late routes. A returned `no_solution_found` is not a proof of infeasibility. It is a time-limited heuristic, does not handle multi-vehicle allocation or live traffic, and is not a claim of measured performance.
+
 ## 4. Stage data for future supervised training
 
 This is an interchange/staging step; no model is trained and no V1 artifact is overwritten. Prepare a JSON case index. Each item requires a normalized `manifest` path and optionally **either** a complete `matrix` or a sparse `legs` CSV. Paths are relative to the index.
