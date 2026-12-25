@@ -1,9 +1,13 @@
 """Regression checks for checkpoint replanning and sparse traffic snapshots."""
 import os
+import importlib.util
 import unittest
 from unittest.mock import patch
 
-import httpx
+try:
+    import httpx
+except ImportError:
+    httpx = None
 import numpy as np
 
 from src.localization.schema import Depot, Stop, RouteManifest, TravelMatrix
@@ -40,6 +44,7 @@ class TrafficTests(unittest.TestCase):
         self.assertIn([31.245,30.053],path)
         self.assertEqual(g["base_seconds"][0],50)
 
+    @unittest.skipUnless(httpx is not None, 'optional V2 HTTP client')
     def test_live_probe_uses_public_coordinates_and_directed_geometry(self):
         g=graph_fixture()
         payload={"flowSegmentData":{"currentSpeed":20,"freeFlowSpeed":40,"confidence":0.9,
@@ -61,6 +66,7 @@ class TrafficTests(unittest.TestCase):
         # The reverse edge was not matched by the directed flow sample.
         self.assertEqual(updated["base_seconds"][4],50)
 
+    @unittest.skipUnless(httpx is not None, 'optional V2 HTTP client')
     def test_no_live_key_and_http_error_are_explicit(self):
         with patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":""}):
             with self.assertRaisesRegex(ValueError,"OPTIMILE_TOMTOM_KEY"):
@@ -72,6 +78,7 @@ class TrafficTests(unittest.TestCase):
                 self.assertNotIn("never-print",str(result.exception))
 
 
+@unittest.skipUnless(importlib.util.find_spec('ortools') is not None, 'optional OR-Tools dependency')
 class DynamicTests(unittest.TestCase):
     def setUp(self):
         g=self.graph=graph_fixture()

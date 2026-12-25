@@ -11,7 +11,6 @@ import logging
 import os
 from datetime import datetime, timezone
 
-import httpx
 import numpy as np
 
 from .road_graph import CAIRO_BBOX
@@ -70,6 +69,10 @@ def fetch_tomtom(graph, *, client=None):
     key = os.environ.get("OPTIMILE_TOMTOM_KEY", "").strip()
     if not key:
         raise ValueError("Live traffic requires OPTIMILE_TOMTOM_KEY on the local server.")
+    try:
+        import httpx
+    except ImportError as exc:
+        raise ValueError("Install requirements-v2-serving.txt to enable live traffic.") from exc
     # The provider requires a query-string key; avoid HTTPX's INFO URL logging.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     owns = client is None

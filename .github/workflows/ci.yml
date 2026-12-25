@@ -103,5 +103,6 @@ jobs:
           python -m unittest discover -s tests -p "test_fleet.py" -v
           python -m unittest discover -s tests -p "test_fleet_benchmark.py" -v
           python -m unittest discover -s tests -p "test_simulation_pipeline.py" -v
+          python -m unittest discover -s tests -p "test_dynamic_dispatch.py" -v
           python -m src.localization compare-fleet --manifest examples/localization/fleet_fixture/manifest.json --matrix examples/localization/fleet_fixture/matrix.json --vehicles examples/localization/fleet_fixture/vehicles.json --time-limit-seconds 1
           python -m src.localization benchmark-batch --cases examples/localization/fixture_cases.json --methods exact ortools
