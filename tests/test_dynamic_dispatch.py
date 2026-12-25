@@ -123,6 +123,60 @@ class DynamicTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Only a remaining"):
             apply(self.state,self.result,{"kind":"cancel","stop_id":first["stop_id"]},self.graph,None)
 
+    @unittest.skipUnless(httpx is not None, "optional V2 HTTP client")
+    def test_start_reuses_exact_optimized_schedule_and_geometry(self):
+        from copy import deepcopy
+        from datetime import datetime, timezone
+        import json
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from src.serving.dynamic_api import PreparedDispatchStore, register_dynamic_routes
+        from src.simulation.dynamic import prepared_initial_result
+        from src.simulation.map_paths import road_matrix_for_manifest, route_lines
+        from src.routing.schedule import evaluate_schedule
+        m=fixture_manifest()
+        ordered=[m.depot.node_id,"a","b"]
+        planned=replace(m,stops=tuple(replace(s,planned_service_seconds=60) for s in m.stops))
+        schedule=evaluate_schedule(planned,road_matrix_for_manifest(self.graph,m),ordered)
+        optimized={"status":"feasible","plan":{"sequence":ordered,"schedule":schedule},
+                   "routes":[{"vehicle":"Vehicle 1","sequence":ordered,"color":"#000"}],
+                   "map":route_lines(self.graph,m,[("Vehicle 1",ordered,"#000")]),
+                   "traffic":{"source":"static","affected_edges":0}}
+        self.seed["live_enabled"]=False
+        payload=prepared_initial_result(self.state,optimized)
+        self.assertIsNotNone(payload)
+        now=[0.]
+        store=PreparedDispatchStore(clock=lambda:now[0],ttl=30)
+        token=store.remember(self.seed,{"source":"static"},payload)
+        seed=json.loads(json.dumps({**self.seed,"prepared_id":token}))
+        app=FastAPI()
+        register_dynamic_routes(app,lambda:None,lambda:self.graph,prepared=store)
+        with patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":""}), patch("src.simulation.dynamic.plan",side_effect=AssertionError("Start must not optimize twice")):
+            c=TestClient(app)
+            response=c.post("/api/v2/dynamic/start",json={"seed":seed})
+            self.assertEqual(response.status_code,200,response.text)
+            data=response.json()
+            self.assertEqual(data["routes"][0]["sequence"][1:],ordered[1:])
+            self.assertEqual(data["map"]["paths"],optimized["map"]["paths"])
+            self.assertEqual(data["metrics"]["finish_seconds"],schedule["completion_seconds"])
+            complete=c.post("/api/v2/dynamic/"+data["session_id"]+"/event",json={"revision":0,"kind":"complete","vehicle":"Vehicle 1"})
+            self.assertEqual(complete.status_code,200,complete.text)
+            self.assertEqual(complete.json()["pending"][0]["stop_id"],"b")
+            # Cached plan is independent from the active session's progress.
+            self.assertEqual(store.restore(seed,{"source":"static"})["metrics"]["pending"],2)
+        modified=deepcopy(seed)
+        modified["capacities"]=[9000]
+        self.assertIsNone(store.restore(modified,{"source":"static"}))
+        self.assertIsNone(store.restore(seed,{"source":"tomtom","sampled_at":datetime.now(timezone.utc).isoformat()}))
+        now[0]=31.
+        self.assertIsNone(store.restore(seed,{"source":"static"}))
+        # Expired seed still works through the normal planner rather than
+        # trusting input from the browser or requiring a new Optimize click.
+        with patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":""}), patch("src.simulation.dynamic.plan",wraps=plan) as replan:
+            response=TestClient(app).post("/api/v2/dynamic/start",json={"seed":seed})
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertEqual(replan.call_count,1)
+
     def test_completion_consumes_road_leg_without_replanning_or_model_calls(self):
         self.result=plan(self.state,self.graph,None)
         original=self.result

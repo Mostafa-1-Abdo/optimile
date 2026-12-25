@@ -71,12 +71,17 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 wait_state("preview")
                 page.locator("#fleet-plus").click()
                 page.locator("#fleet-plus").click()
-                page.locator("#run").click()
+                with page.expect_response(lambda r: r.url.endswith("/api/v2/plan") and r.request.method == "POST", timeout=90000) as response:
+                    page.locator("#run").click()
+                optimized = response.value.json()
+                assert optimized["dynamic_seed"]["prepared_id"]
                 wait_state("complete")
                 data = click_update("#dynamic-start", "/dynamic/start", "Dispatch started")
                 assert page.locator("#dynamic-live").is_disabled()
                 assert page.locator("#dynamic-auto").is_disabled()
                 assert data["metrics"]["pending"] == 25
+                assert [r["sequence"][1:] for r in data["routes"]] == [r["sequence"][1:] for r in optimized["routes"]]
+                assert data["map"]["paths"] == optimized["map"]["paths"]
                 shot("01_dispatch.png")
                 v = next(v for v in data["fleet"] if v["pending"])
                 page.locator("#dynamic-vehicle").select_option(v["vehicle"])

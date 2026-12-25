@@ -91,11 +91,12 @@ import numpy as np
 from src.simulation.map_paths import route_lines, road_matrix_for_manifest, planning_road_costs
 from src.routing.fleet import automatic_capacity
 from src.localization.schema import Depot, Stop
-from src.simulation.dynamic import dispatch_seed
-from src.serving.dynamic_api import register_dynamic_routes
+from src.simulation.dynamic import dispatch_seed, start as start_state, prepared_initial_result
+from src.serving.dynamic_api import register_dynamic_routes, PreparedDispatchStore
 from src.simulation import traffic
 
 LIVE_TRAFFIC_CACHE = traffic.LiveTrafficCache()
+PREPARED_DISPATCHES = PreparedDispatchStore()
 
 WEB = Path(__file__).with_name("v2_web")
 ROOT = Path(__file__).resolve().parents[2]
@@ -267,6 +268,7 @@ def execute_plan(payload, manifest, base, reference=None):
     traffic_control = LIVE_TRAFFIC_CACHE.status()
     traffic_delta = None
     blocked_arcs = None
+    snapshot = None
     if road_graph is not None and traffic_control["available"]:
         try:
             snapshot, traffic_control = LIVE_TRAFFIC_CACHE.get(road_graph, force=payload.traffic_refresh)
@@ -418,7 +420,21 @@ def execute_plan(payload, manifest, base, reference=None):
     result["traffic_control"] = traffic_control
     if sequences and len(manifest.stops) <= 100 and graph_path.is_file():
         result["dynamic_seed"] = dispatch_seed(manifest, caps, sequences, payload.enforce_windows)
-        result["dynamic_seed"]["live_enabled"] = traffic_control["auto_enabled"]
+        seed = result["dynamic_seed"]
+        seed["live_enabled"] = traffic_control["auto_enabled"]
+        # Only reuse server-generated, fully scheduled routes. A changed or
+        # unavailable traffic snapshot causes Start dispatch to replan normally.
+        try:
+            state = start_state(seed)
+            state["traffic"] = snapshot if traffic_summary["source"] == "tomtom" else {"source": "static"}
+            prepared_id = PREPARED_DISPATCHES.remember(
+                seed, state["traffic"], prepared_initial_result(state, result, traffic_delta))
+            if prepared_id:
+                seed["prepared_id"] = prepared_id
+        except (ValueError, KeyError, TypeError):
+            # Planning may still be useful even when a dispatch seed cannot be
+            # prepared (e.g. missing schedule or incompatible local dataset).
+            pass
     result.pop("predicted_matrix", None)
     return result
 
@@ -679,4 +695,4 @@ app.mount("/static/v2", StaticFiles(directory=WEB, check_dir=False), name="v2-we
 register_dynamic_routes(app, artifact_dir, lambda: _graph(
     str(data_root() / "cairo_osm_road_graph_odbl.npz"),
     (data_root() / "cairo_osm_road_graph_odbl.npz").stat().st_mtime_ns,
-), cache=LIVE_TRAFFIC_CACHE)
+), cache=LIVE_TRAFFIC_CACHE, prepared=PREPARED_DISPATCHES)

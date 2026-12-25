@@ -95,6 +95,8 @@ def check(chromium_path=None, port=8777, screenshot_dir=None):
                 with page.expect_response(lambda r:r.url.endswith("/api/v2/plan") and r.request.method=="POST",timeout=90000) as received:
                     advance(601)
                 assert received.value.ok
+                optimized=received.value.json()
+                assert optimized["dynamic_seed"]["prepared_id"]
                 page.wait_for_function("document.getElementById('notice').textContent.includes('Live travel estimates refreshed')",timeout=90000)
                 # Wait for the automatic planner request to complete.
                 page.wait_for_function("!document.getElementById('dynamic-start').disabled",timeout=90000)
@@ -105,6 +107,8 @@ def check(chromium_path=None, port=8777, screenshot_dir=None):
                     page.locator("#dynamic-start").click()
                 d=received.value.json()
                 assert d["auto_live"] and d["traffic"]["source"]=="tomtom" and calls()==3
+                assert [r["sequence"][1:] for r in d["routes"]] == [r["sequence"][1:] for r in optimized["routes"]]
+                assert d["map"]["paths"] == optimized["map"]["paths"]
                 page.wait_for_function("document.getElementById('map-wrap').dataset.routeState==='dynamic'",timeout=90000)
                 page.locator("#dynamic-traffic > summary").click()
                 assert not page.locator("#dynamic-test-traffic").is_visible()

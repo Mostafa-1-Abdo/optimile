@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import secrets
+import json
+from copy import deepcopy
 from threading import RLock
 from time import monotonic
 from typing import Any, Literal
@@ -42,7 +44,50 @@ class EventRequest(BaseModel):
     multiplier: float | None = Field(None, gt=1, le=5)
 
 
-def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None):
+
+class PreparedDispatchStore:
+    """Small, short-lived server-side cache keyed by an opaque plan ID."""
+    def __init__(self, clock=None, limit=16, ttl=1800):
+        self.clock = clock or monotonic
+        self.limit, self.ttl = limit, ttl
+        self.entries = {}
+        self.lock = RLock()
+
+    def _cleanup(self):
+        now = self.clock()
+        for key, (created, *_rest) in list(self.entries.items()):
+            if now - created >= self.ttl:
+                self.entries.pop(key)
+
+    def remember(self, seed, snapshot, result):
+        if result is None:
+            return None
+        with self.lock:
+            self._cleanup()
+            while len(self.entries) >= self.limit:
+                self.entries.pop(next(iter(self.entries)))
+            key = secrets.token_urlsafe(24)
+            self.entries[key] = (self.clock(), json.loads(json.dumps(seed)), deepcopy(snapshot), deepcopy(result))
+            return key
+
+    def restore(self, seed, snapshot):
+        with self.lock:
+            self._cleanup()
+            key = seed.get("prepared_id")
+            if not isinstance(key, str):
+                return None
+            entry = self.entries.get(key)
+            if entry is None:
+                return None
+            _, saved_seed, saved_snapshot, result = entry
+            # Only reuse a result for identical input, capacity, windows and
+            # actual cached traffic. Modified/expired/restored plans replan.
+            if {k:v for k,v in seed.items() if k != "prepared_id"} != saved_seed or snapshot != saved_snapshot:
+                return None
+            return deepcopy(result)
+
+
+def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepared=None):
     sessions = {}
     lock = RLock()
     ttl = 7200
@@ -90,7 +135,9 @@ def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None):
                         state["traffic"] = snapshot
                     start_warning = control["error"]
                 try:
-                    result = dynamic.plan(state, graph, artifact_dir())
+                    result = prepared.restore(payload.seed, state["traffic"]) if prepared is not None else None
+                    if result is None:
+                        result = dynamic.plan(state, graph, artifact_dir())
                 except ValueError as exc:
                     if state["traffic"]["source"] != "tomtom":
                         raise

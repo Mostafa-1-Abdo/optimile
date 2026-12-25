@@ -225,6 +225,78 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
 
 
 
+
+def prepared_initial_result(state, optimized, traffic_delta=None):
+    """Convert a server-produced feasible Optimize result into a dispatch.
+
+    The exact existing schedules and geometry are reused. Client-supplied
+    schedule data is never trusted; the API retains this object server-side.
+    """
+    root = state["manifest"]
+    if optimized["status"] != "feasible" or optimized.get("map") is None:
+        return None
+    p = optimized["plan"]
+    schedules = {v["vehicle_id"]: v.get("schedule") or v.get("diagnostic_schedule")
+                 for v in p.get("vehicle_routes", [])}
+    if "vehicle_routes" not in p:
+        schedules["Vehicle 1"] = p.get("schedule")
+    orders = {r["vehicle"]: r["sequence"] for r in optimized["routes"]}
+    idx = {node: i for i, node in enumerate(root.node_ids)}
+    points = [{"id": root.depot.node_id, "lat": root.depot.lat, "lng": root.depot.lng, "depot": True}]
+    cards, pending, routes = [], [], []
+    for vehicle, v in state["fleet"].items():
+        origin = f"__origin_{vehicle}"
+        points.append({"id": origin, "lat": v["lat"], "lng": v["lng"], "depot": True,
+                       "vehicle_origin": True, "vehicle": vehicle, "color": v["color"]})
+        available = math.floor(v["capacity_cm3"]) - remaining_volume(state, vehicle)
+        if available < 0:
+            return None
+        order = orders.get(vehicle, [root.depot.node_id])
+        expected = {sid for sid, o in state["orders"].items() if o["vehicle"] == vehicle}
+        if order[0] != root.depot.node_id or set(order[1:]) != expected or len(order) != len(expected) + 1:
+            return None
+        card = {"vehicle": vehicle, "color": v["color"], "pending": len(expected), "completed": 0,
+                "ready_seconds": 0., "available_cm3": available, "reserved_cancelled_cm3": 0,
+                "sequence": [origin, *order[1:]], "schedule": [], "drive_seconds": 0., "finish_seconds": 0.}
+        cards.append(card)
+        if not expected:
+            continue
+        schedule = schedules.get(vehicle)
+        if (not schedule or schedule["completion_seconds"] is None
+                or (state["enforce_windows"] and schedule["window_feasible"] is not True)
+                or [r["stop_id"] for r in schedule["stops"]] != order[1:]):
+            return None
+        for number, (previous_id, row) in enumerate(zip(order, schedule["stops"]), 1):
+            sid = row["stop_id"]
+            stop = state["orders"][sid]["stop"]
+            record = {**row, "order": number, "vehicle": vehicle, "color": v["color"],
+                      "packages": stop.packages, "volume_cm3": stop.volume_cm3,
+                      "has_time_window": stop.has_time_window, "tw_start_h": stop.tw_start_h,
+                      "tw_end_h": stop.tw_end_h, "traffic_delay_seconds":
+                          0. if traffic_delta is None else float(traffic_delta[idx[previous_id], idx[sid]])}
+            card["schedule"].append(record)
+            pending.append(record)
+            points.append({"id": sid, "lat": stop.lat, "lng": stop.lng, "packages": stop.packages,
+                           "volume_cm3": stop.volume_cm3, "service_seconds": row["service_seconds"],
+                           "vehicle": vehicle, "order": number, "color": v["color"],
+                           "eta_seconds": row["arrival_seconds"], "has_time_window": stop.has_time_window,
+                           "tw_start_h": stop.tw_start_h, "tw_end_h": stop.tw_end_h})
+        card["drive_seconds"] = schedule["drive_seconds"]
+        card["finish_seconds"] = schedule["completion_seconds"]
+        routes.append({"vehicle": vehicle, "sequence": card["sequence"], "color": v["color"]})
+    return {"status": "dynamic", "dynamic": True, "input_kind": root.source_kind,
+            "route_id": root.route_id, "departure_date": root.departure_date, "departure_time": root.departure_time,
+            "routes": routes, "stops": points, "map": {"paths": deepcopy(optimized["map"]["paths"]), "roads": []},
+            "fleet": cards, "pending": pending, "completed": [], "cancelled": [], "history": [],
+            "traffic": deepcopy(optimized["traffic"]), "revision": 0, "enforce_windows": state["enforce_windows"],
+            "metrics": {"remaining_duration_seconds": math.fsum(c["finish_seconds"] for c in cards),
+                        "remaining_drive_seconds": math.fsum(c["drive_seconds"] for c in cards),
+                        "remaining_service_seconds": math.fsum(r["service_seconds"] for r in pending),
+                        "finish_seconds": max(c["finish_seconds"] for c in cards),
+                        "pending": len(pending), "active_vehicles": len(routes), "fleet_size": len(cards),
+                        "traffic_delay_seconds": math.fsum(r["traffic_delay_seconds"] for r in pending)}}
+
+
 def advance_checkpoint(draft, previous, vehicle, row):
     """Consume the already-planned next leg, without rerunning the optimizer.
 
