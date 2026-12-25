@@ -20,9 +20,9 @@ Download the V2 local bundle from the project's existing Drive folder; extract i
 .\.venv-v2\Scripts\python.exe -m uvicorn src.serving.v2_api:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000/ in your browser. No API key. Use the test-route catalog, select a routing strategy, toggle time windows or vehicle count, examine a map and manifest, and export JSON. The map is static estimated road geometry, not navigation. Hard windows and fleet solve using OR-Tools; PPO and other candidates remain research alternatives for unconstrained single-vehicle open routes. Capacity is a volume constraint only. Fleet comparisons with one synthetic driver are intentionally not made.
+Open http://127.0.0.1:8000/ in your browser. No API key. Use the test-route catalog, select a routing strategy, toggle time windows or vehicle count, examine a map and manifest, and export JSON. The map is static estimated road geometry, not navigation. For single-vehicle catalog routes, Compare toggles the synthetic-driver road path. The local CSV mode includes a generated sample and lets you select a new file, depot and dispatch time. CSV fields: stop_id, lat, lng, packages, volume_cm3, max_pkg_volume_cm3, and optional paired tw_start_h/tw_end_h (relative to departure). No personal data is needed, and the local API does not persist inputs. Snap distance must be within 150 m of the bundled central Cairo network; 100 stops maximum. There is no synthetic-reference or measured-savings metric for custom inputs. Hard windows and fleet solve using OR-Tools; PPO and other candidates remain research alternatives for unconstrained single-vehicle open routes. Capacity is a volume constraint only. Fleet comparisons with one synthetic driver are intentionally not made.
 
-The API includes `/health`, `/api/v2/catalog`, `/api/v2/metrics`, `/api/v2/plan`, `/predict` and interactive `/docs`. Bind to loopback only. Authentication, production load and security are not implemented.
+The API includes `/health`, `/api/v2/catalog`, `/api/v2/metrics`, `/api/v2/plan`, `/api/v2/custom-plan`, `/api/v2/template`, `/predict` and interactive `/docs`. Bind to loopback only. Authentication, production load and security are not implemented.
 
 For macOS/Linux use `python3.12 -m venv .venv-v2` and `./.venv-v2/bin/python` in place of the Windows interpreter path.
 

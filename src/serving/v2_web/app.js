@@ -1,9 +1,9 @@
 "use strict";
 const q=id=>document.getElementById(id), el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const num=(x,d=0)=>Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:d,minimumFractionDigits:d}):"—";
-const duration=s=>Number.isFinite(s)?(s>=3600?Math.floor(s/3600)+"h "+Math.round((s%3600)/60)+"m":Math.round(s/60)+"m"):"—";
+const duration=s=>{if(!Number.isFinite(s))return "—";const m=Math.round(s/60);return m>=60?Math.floor(m/60)+"h "+(m%60)+"m":m+"m";};
 const mins=s=>Number.isFinite(s)?num(s/60,1)+" min":"—";
-let catalog=null,last=null,metrics=null,view=[0,0,920,540],drag=null;
+let catalog=null,last=null,metrics=null,customCSV=null,showBaseline=false,view=[0,0,920,540],drag=null;
 const titles={planner:"Route planner",models:"Model laboratory",dataset:"Data provenance",system:"System overview"};
 const svg=q("map"),NS="http://www.w3.org/2000/svg";
 function se(name,attrs){const n=document.createElementNS(NS,name);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));return n;}
@@ -12,7 +12,7 @@ function notice(text,error=false){q("notice").textContent=text;q("notice").class
 function setView(){svg.setAttribute("viewBox",view.join(" "));}
 function fit(){view=[0,0,920,540];setView();}
 function zoom(scale){const [x,y,w,h]=view;const nw=Math.max(100,Math.min(2300,w*scale)),nh=nw*540/920;view=[x+(w-nw)/2,y+(h-nh)/2,nw,nh];setView();}
-q("zoom-in").onclick=()=>zoom(.72);q("zoom-out").onclick=()=>zoom(1.38);q("fit").onclick=fit;
+q("baseline").onclick=()=>{showBaseline=!showBaseline;q("baseline").setAttribute("aria-pressed",String(showBaseline));if(last)renderMap(last);};q("zoom-in").onclick=()=>zoom(.72);q("zoom-out").onclick=()=>zoom(1.38);q("fit").onclick=fit;
 svg.addEventListener("pointerdown",e=>{if(e.target.classList.contains("stop"))return;drag={x:e.clientX,y:e.clientY,v:[...view]};svg.setPointerCapture(e.pointerId);});
 svg.addEventListener("pointermove",e=>{if(!drag)return;const rect=svg.getBoundingClientRect();view=[drag.v[0]-(e.clientX-drag.x)*drag.v[2]/rect.width,drag.v[1]-(e.clientY-drag.y)*drag.v[3]/rect.height,...drag.v.slice(2)];setView();});
 for(const e of ["pointerup","pointercancel"])svg.addEventListener(e,()=>drag=null);
@@ -24,35 +24,38 @@ function renderMap(data){
  const lonScale=Math.cos((b.north+b.south)/2*Math.PI/180),dx=(b.east-b.west)*lonScale,dy=b.north-b.south,k=Math.min(840/dx,460/dy);
  const xy=([lng,lat])=>[460+(lng-(b.east+b.west)/2)*lonScale*k,270-(lat-(b.north+b.south)/2)*k];
  const pf=coords=>coords.map(p=>xy(p).map(v=>v.toFixed(1)).join(",")).join(" ");
- if(data.map){const group=se("g",{"stroke":"#24394b","stroke-width":"1.05","fill":"none","opacity":".8"});for(const road of data.map.roads)group.append(se("polyline",{points:pf(road.path)}));svg.append(group);
+ if(data.map){const path=data.map.roads.map(road=>{const [a,b]=road.path.map(xy);return "M"+a.map(v=>v.toFixed(1)).join(",")+"L"+b.map(v=>v.toFixed(1)).join(",");}).join("");svg.append(se("path",{d:path,stroke:"#35495b","stroke-width":"1.15",fill:"none",opacity:".85"}));if(showBaseline&&data.map.baseline)svg.append(se("polyline",{points:pf(data.map.baseline.path),fill:"none",stroke:"#a9bbd0","stroke-width":2,"stroke-dasharray":"6 5",opacity:".8"}));
  for(const route of data.map.paths){svg.append(se("polyline",{points:pf(route.path),fill:"none",stroke:"#07131e","stroke-width":7,"stroke-linecap":"round","stroke-linejoin":"round"}));svg.append(se("polyline",{points:pf(route.path),fill:"none",stroke:route.color,"stroke-width":3.4,"stroke-linecap":"round","stroke-linejoin":"round"}));}}
  else if(data.routes.length){const title=se("text",{x:460,y:22,"text-anchor":"middle",fill:"#ffc46b","font-size":12});title.textContent="Road geometry unavailable — stop locations only";svg.append(title);}
  for(const p of points){const [x,y]=xy([p.lng,p.lat]);const marker=p.depot?se("rect",{x:x-8,y:y-8,width:16,height:16,transform:`rotate(45 ${x} ${y})`,fill:"#f5fbff",stroke:"#102030","stroke-width":2}):se("circle",{cx:x,cy:y,r:5.8,fill:p.color||"#6c8195",stroke:"#0a1728","stroke-width":2});
  marker.setAttribute("class","stop");marker.setAttribute("tabindex","0");marker.setAttribute("role","button");marker.setAttribute("aria-label",p.depot?"Depot":p.id);
  const show=()=>{q("map-popup").textContent=p.depot?"Depot · route origin":`${p.id} · ${p.vehicle||"Unassigned"} · Stop ${p.order||"—"} · ${p.packages} parcels · Service ${mins(p.service_seconds)}`;q("map-popup").hidden=false;};marker.addEventListener("click",show);marker.addEventListener("focus",show);svg.append(marker);
  if(!p.depot&&p.order){const l=se("text",{x:x+8,y:y-7,fill:"#e4effa","font-size":10,"paint-order":"stroke",stroke:"#101b2a","stroke-width":3,"pointer-events":"none"});l.textContent=p.order;svg.append(l);}}
- const leg=q("legend");leg.replaceChildren(el("span",null,"◆ Depot"));for(const r of data.routes){const item=el("span"),dot=el("i");dot.style.background=r.color;item.append(dot,document.createTextNode(r.vehicle));leg.append(item);}
+ const leg=q("legend");leg.replaceChildren(el("span",null,"◆ Depot"));if(showBaseline&&data.map?.baseline)leg.append(el("span",null,"╌ Simulated driver"));for(const r of data.routes){const item=el("span"),dot=el("i");dot.style.background=r.color;item.append(dot,document.createTextNode(r.vehicle));leg.append(item);}
 }
 function setKPIs(values){q("kpis").querySelectorAll("strong").forEach((n,i)=>n.textContent=values[i]??"—");}
 function renderPlan(data){
- last=data;q("download").disabled=false;renderMap(data);const p=data.plan,rows=q("stops-table"),cards=q("vehicle-cards");rows.replaceChildren();cards.replaceChildren();
+ last=data;showBaseline=false;q("baseline").disabled=!data.map?.baseline;q("baseline").setAttribute("aria-pressed","false");q("download").disabled=false;renderMap(data);const p=data.plan,rows=q("stops-table"),cards=q("vehicle-cards");rows.replaceChildren();cards.replaceChildren();
  if(data.status!=="feasible"){setKPIs(["—","—","0","0"]);q("plan-description").textContent=p.reason||"No feasible plan found. Try more capacity or disable hard windows.";return;}
  const routes=data.routes,drive=p.total_drive_seconds??p.drive_seconds,assigned=routes.reduce((n,r)=>n+r.sequence.length-1,0);
  setKPIs([duration(drive),duration(data.simulated_reference_drive_seconds),num(assigned),num(routes.length)]);
  let msg=`${data.tier1_model} · ${data.tier2_model} · ${data.tier3_method.replaceAll("_"," ")}. `;
  if(data.synthetic_driver_drive_seconds>0){const saving=(data.synthetic_driver_drive_seconds-data.simulated_reference_drive_seconds)/data.synthetic_driver_drive_seconds*100;msg+=`Simulated reference difference vs synthetic driver: ${num(saving,1)}% shorter. `;}
- else msg+="Fleet plans are not compared to a single synthetic driver. ";
- msg+="Predictions are not measured operational results.";q("plan-description").textContent=msg;
+ else msg+=data.input_kind!=="simulation"?"Custom local input — no measured or synthetic reference score. ":"Fleet totals sum driving time across vehicles; no single-driver comparison. ";
+ if(p.capacity_only)msg+="Capacity-only mode does not schedule arrival times. ";msg+="Predictions are not measured operational results.";q("plan-description").textContent=msg;
  const schedules=new Map((p.vehicle_routes||[]).map(v=>[v.vehicle_id,v]));
  for(const r of routes){const v=schedules.get(r.vehicle),sc=v?.schedule||(!p.vehicle_routes?p.schedule:null);
  const card=el("div","vehicle-card");card.style.borderLeftColor=r.color;card.append(el("strong",null,r.vehicle),el("span",null,`${r.sequence.length-1} stops · ${duration(v?.drive_seconds??drive)} drive${v?" · "+num(v.capacity_utilization_pct,0)+"% capacity":""}${sc?" · "+duration(sc.completion_seconds)+" complete":""}`));cards.append(card);
  const indexed=new Map((sc?.stops||[]).map(s=>[s.stop_id,s]));for(const id of r.sequence.slice(1)){const s=data.stops.find(x=>x.id===id),t=indexed.get(id),tr=el("tr");for(const val of [r.vehicle,id,s.packages,mins(s.service_seconds),t?duration(t.arrival_seconds):"—",s.has_time_window?`${num(s.tw_start_h,1)}–${num(s.tw_end_h,1)}h from departure`:"Anytime"])tr.append(el("td",null,val));rows.append(tr);}}
 }
 function renderRouteInfo(){const r=catalog?.routes.find(x=>x.id===q("route").value);q("route-info").textContent=r?`${r.date} · ${r.departure} · ${r.stops} stops · ${num(r.volume_cm3/1000,1)} L`:"";}
-function controls(){const fleet=Number(q("vehicles").value)>1;q("capacity").disabled=!fleet;q("strategy").disabled=fleet||q("windows").checked;}
+function controls(){const custom=q("input-mode").value==="custom";q("catalog-fields").hidden=custom;q("custom-fields").hidden=!custom;q("route").required=!custom;for(const id of ["depot-lat","depot-lng","departure-date","departure-time"])q(id).required=custom;const fleet=Number(q("vehicles").value)>1;q("capacity").disabled=!fleet;q("strategy").disabled=fleet||q("windows").checked;}
+q("input-mode").onchange=controls;
+q("csv").onchange=async()=>{try{const file=q("csv").files[0];if(!file){customCSV=null;return;}if(file.size>100000)throw Error("CSV exceeds 100 KB.");customCSV=await file.text();q("csv-info").textContent=file.name+" · ready";}catch(e){customCSV=null;notice(e.message,true);}};
+q("sample").onclick=async()=>{try{const r=await fetch("/api/v2/template");if(!r.ok)throw Error("Sample unavailable.");customCSV=await r.text();q("depot-lat").value=r.headers.get("X-Depot-Lat");q("depot-lng").value=r.headers.get("X-Depot-Lng");q("departure-date").value=r.headers.get("X-Departure-Date");q("departure-time").value=r.headers.get("X-Departure-Time");q("csv-info").textContent="Synthetic sample loaded · edit or upload your own CSV";const a=el("a",null,"Download sample");a.href="/api/v2/template";a.download="optimile_cairo_sample_stops.csv";q("csv-info").append(el("br"),a);}catch(e){notice(e.message,true);}};
 q("route").onchange=renderRouteInfo;q("vehicles").oninput=controls;q("windows").onchange=controls;
 q("plan-form").onsubmit=async e=>{e.preventDefault();q("run").disabled=true;q("run").textContent="Optimizing…";notice("Running models and computing routes on the local road network…");
- try{const result=await api("/api/v2/plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({route_id:q("route").value,vehicle_count:Number(q("vehicles").value),capacity_cm3:q("capacity").disabled||!q("capacity").value?null:Number(q("capacity").value)*1000,enforce_windows:q("windows").checked,strategy_override:q("strategy").disabled?null:q("strategy").value||null})});renderPlan(result);notice(result.status==="feasible"?"Dispatch plan generated · synthetic reference only":result.plan.reason||"No feasible plan found",result.status!=="feasible");}catch(e){notice(e.message,true);}finally{q("run").disabled=false;q("run").textContent="Optimize dispatch →";}};
+ try{const custom=q("input-mode").value==="custom";if(custom&&!customCSV)throw Error("Upload a CSV or load the sample first.");const body={vehicle_count:Number(q("vehicles").value),capacity_cm3:q("capacity").disabled||!q("capacity").value?null:Number(q("capacity").value)*1000,enforce_windows:q("windows").checked,strategy_override:q("strategy").disabled?null:q("strategy").value||null};if(custom)Object.assign(body,{stops_csv:customCSV,depot_lat:Number(q("depot-lat").value),depot_lng:Number(q("depot-lng").value),departure_date:q("departure-date").value,departure_time:q("departure-time").value});else body.route_id=q("route").value;const result=await api(custom?"/api/v2/custom-plan":"/api/v2/plan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});renderPlan(result);notice(result.status==="feasible"?(custom?"Dispatch plan generated · simulation-trained estimates only":"Dispatch plan generated · synthetic reference only"):result.plan.reason||"No feasible plan found",result.status!=="feasible");}catch(e){notice(e.message,true);}finally{q("run").disabled=false;q("run").textContent="Optimize dispatch →";}};
 q("download").onclick=()=>{if(!last)return;const url=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download=last.route_id+"-simulation-plan.json";a.click();URL.revokeObjectURL(url);};
 function table(head,records,winner){const wrap=el("div","table-scroll"),t=el("table"),thead=el("thead"),hr=el("tr"),tb=el("tbody");for(const h of head)hr.append(el("th",null,h));thead.append(hr);for(const record of records){const tr=el("tr");record.forEach((x,i)=>tr.append(el("td",i===0&&x===winner?"winner":null,x)));tb.append(tr);}t.append(thead,tb);wrap.append(t);return wrap;}
 function card(title,subtitle,wide=false){const p=el("article",wide?"panel wide":"panel");p.append(el("p","eyebrow",subtitle),el("h3",null,title));return p;}

@@ -9,7 +9,7 @@ try:
     from sklearn.dummy import DummyRegressor
     from src.simulation.features import read_cases,tier1_features,tier2_features,TIER1_FEATURES,TIER2_FEATURES
     from src.simulation.predictor import predict_route
-    from src.simulation.map_paths import route_lines
+    from src.simulation.map_paths import route_lines,road_matrix_for_manifest
     from src.simulation.generate import generate_dataset
     from src.localization.schema import TravelMatrix
     DEPS=True
@@ -48,6 +48,13 @@ class V2PipelineTests(unittest.TestCase):
             self.assertTrue(np.allclose(np.diag(mat.values),0))
             geo=route_lines(graph,m,[('Vehicle 1',p['plan']['sequence'],'#23d5b4')])
             self.assertEqual(len(geo['paths']),1);self.assertGreater(len(geo['paths'][0]['path']),1)
+            matrix=road_matrix_for_manifest(graph,m)
+            self.assertEqual(matrix.source_kind,'road_network_estimate')
+            self.assertTrue(np.allclose(matrix.values,base.values))
+            from dataclasses import replace
+            invalid=replace(m,depot=replace(m.depot,lat=29))
+            with self.assertRaisesRegex(ValueError,'outside supported|Outside supported'):
+                road_matrix_for_manifest(graph,invalid)
 
     def test_local_frontend_and_missing_artifacts(self):
         from fastapi.testclient import TestClient

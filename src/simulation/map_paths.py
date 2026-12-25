@@ -37,3 +37,24 @@ def route_lines(graph,manifest,sequences,*,max_background_edges=12000):
     if len(ix)>max_background_edges:ix=ix[::int(np.ceil(len(ix)/max_background_edges))]
     roads=[{'path':[a[i].tolist(),b[i].tolist()]} for i in ix]
     return {'roads':roads,'paths':paths,'bounds':{'west':float(low[0]),'south':float(low[1]),'east':float(high[0]),'north':float(high[1])}}
+
+
+def road_matrix_for_manifest(graph,manifest):
+    """Independent static-road estimate for user-provided local scenarios.
+
+    Stops must snap within 150 m of the bounded road network; no outside-network
+    straight-line fallback. Same snapped node is allowed for adjacent deliveries.
+    """
+    from src.localization.schema import TravelMatrix
+    coords=np.asarray(graph['coords'],dtype=float)
+    nodes=(manifest.depot,*manifest.stops)
+    scale=np.array([111000.,111000.*np.cos(np.radians(coords[:,0].mean()))])
+    positions=np.array([(p.lat,p.lng) for p in nodes])
+    distance,snapped=cKDTree(coords*scale).query(positions*scale)
+    if np.any(distance>150):
+        bad=[manifest.node_ids[i] for i in np.flatnonzero(distance>150)]
+        raise ValueError('Outside supported central Cairo road network (150 m snap limit): '+', '.join(bad[:6]))
+    net=csr_matrix((graph['base_seconds'],(graph['rows'],graph['cols'])),shape=(len(coords),len(coords)))
+    values=dijkstra(net,directed=True,indices=snapped)[:,snapped]
+    if not np.isfinite(values).all():raise ValueError('Some stops are unreachable on the static road network.')
+    return TravelMatrix(manifest.node_ids,values,'road_network_estimate','Bounded Cairo OSM network; nominal road class speeds, no live traffic')
