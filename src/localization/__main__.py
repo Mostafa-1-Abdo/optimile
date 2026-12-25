@@ -140,6 +140,15 @@ def make_parser():
     impact.add_argument("--scoring", choices=["auto", "objective", "reference"], default="auto")
     impact.add_argument("--out")
 
+    fleet = commands.add_parser("solve-fleet", help="Experimental common-depot multi-vehicle assignment and routing.")
+    fleet.add_argument("--manifest", required=True)
+    fleet.add_argument("--matrix", required=True)
+    fleet.add_argument("--vehicles", required=True, help="JSON array of vehicle_id and capacity_cm3 objects.")
+    fleet.add_argument("--capacity-only", action="store_true", help="Explicitly ignore delivery windows and service times.")
+    fleet.add_argument("--assumed-service-seconds", type=float)
+    fleet.add_argument("--time-limit-seconds", type=int, default=5)
+    fleet.add_argument("--out")
+
     bench = commands.add_parser("benchmark", help="Optimize and evaluate supplied directed matrices.")
     bench.add_argument("--manifest", required=True)
     bench.add_argument("--matrix", required=True)
@@ -256,6 +265,12 @@ def main(argv=None) -> int:
                                    candidate_method=args.candidate_method, currency=args.currency,
                                    avoidable_cost_per_drive_hour=args.avoidable_cost_per_drive_hour,
                                    runs_per_period=args.runs_per_period, scoring=args.scoring)
+        elif args.command == "solve-fleet":
+            from src.routing.fleet import solve_fleet
+            data = solve_fleet(RouteManifest.from_dict(read_json(args.manifest)),
+                               TravelMatrix.from_dict(read_json(args.matrix)), read_json(args.vehicles),
+                               capacity_only=args.capacity_only, assumed_service_seconds=args.assumed_service_seconds,
+                               time_limit_seconds=args.time_limit_seconds)
         elif args.command == "benchmark":
             data = _run_case(args.manifest, args.matrix, args.reference_matrix, args)
         else:

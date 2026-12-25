@@ -173,6 +173,20 @@ python -m src.localization solve-time-windows --manifest workspace/localization/
 
 This is separate from the unconstrained benchmark and V1 PPO. Missing planned service may only be replaced by an explicitly declared `--assumed-service-seconds`; unknown window bounds are rejected. It minimizes matrix-based drive time subject to service-start windows, with waiting allowed; a conservative millisecond representation and an independent schedule check guard against accepting late routes. A returned `no_solution_found` is not a proof of infeasibility. It is a time-limited heuristic, does not handle multi-vehicle allocation or live traffic, and is not a claim of measured performance.
 
+### Experimental capacity-constrained multi-vehicle routing
+
+To test a fleet dispatch wave, prepare one normalized manifest containing all eligible delivery stops for a **single shared depot**, a matching complete directed matrix, and a JSON list of vehicle capacities (cubic centimeters). Example **fixture parameters** (not vehicle specifications):
+
+```json
+[{"vehicle_id":"vehicle-a","capacity_cm3":1000000},{"vehicle_id":"vehicle-b","capacity_cm3":500000}]
+```
+
+```bash
+python -m src.localization solve-fleet --manifest workspace/localization/dispatch_wave.json --matrix workspace/localization/dispatch_matrix.json --vehicles workspace/localization/fleet.json --time-limit-seconds 5 --out workspace/localization/fleet_route.json
+```
+
+The OR-Tools baseline assigns each stop exactly once, supports different volume capacities and service-start windows, and minimizes total estimated driving time on the static matrix. It independently verifies each candidate route's actual unrounded load, stop coverage, and schedule. Known package volume, planned service (or an explicit fallback), and known/no-window status are required. For an explicitly unconstrained comparison, `--capacity-only` ignores all service/window constraints, but still requires package volume. Output includes assigned stops, each vehicle's volume, capacity utilization, drive time and, when applicable, temporal diagnostics. Unused vehicles remain visible. No depot return, driver shift limit, vehicle fixed cost, weight constraints, multi-depot, split delivery, dynamic traffic, or fleet PPO is implemented; the result is a time-limited heuristic, not proven optimal. Do not turn individual past routes into an artificial dispatch wave without verifying that they could have been planned together.
+
 ### Business impact scenario (not a realized savings claim)
 
 After evaluating the same routes with two methods, calculate the value of the modeled difference in driving time using an explicitly provided *avoidable* operating cost per driving hour. For example, assign a rate using company figures (not an assumed fuel price):
