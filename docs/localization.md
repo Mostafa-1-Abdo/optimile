@@ -64,6 +64,16 @@ CSV requires `stop_id,lat,lng`, and a depot code from a `station_code` column or
 
 The canonical JSON schema (version 1) consists of a route ID, provenance (`source_kind` and `source_name`), split, depot, stops, optional departure information and optional explicit driver order. Node IDs are unique within each route. Stops exclude the depot. An explicit driver order must start at the depot and contain every node exactly once. Source and split labels are required to be accurate; the validator cannot authenticate real-world provenance.
 
+### Bulk company manifests and temporal holdouts
+
+For a company export containing many routes, add `route_id` and `station_code` to the ordinary manifest columns and group all rows for each route contiguously (sort by route ID first). Each route can optionally carry its own `departure_date`, `split`, and `driver_visit_index` (historical delivery stop order 1 through N, excluding the depot; only provide this when known). Row order is not assumed to be the driver order.
+
+```bash
+python -m src.localization import-bulk-csv --csv workspace/localization/company_routes.csv --depots workspace/localization/depots.json --source-kind company --source-name "Approved pilot records" --train-end 2026-01-31 --validation-end 2026-02-28 --output-dir workspace/localization/bulk
+```
+
+The dates are illustrative; select cutoffs appropriate to the actual observation period before experiments. Training includes routes through the training cutoff, validation includes the following dates up through the validation cutoff, and test includes later dates. Alternatively use an explicit `split` column and omit both cutoffs. Without either, splits remain unspecified and cannot enter training staging. The importer rejects duplicated non-contiguous route IDs and conflicting route metadata. It writes per-route JSON, `cases.json` and `summary.json` in a new directory, atomically; add each approved matrix or sparse-leg file to the case index before staging. No company data or labels are bundled.
+
 ## 2. Import labeled travel times
 
 The canonical matrix format is JSON with:

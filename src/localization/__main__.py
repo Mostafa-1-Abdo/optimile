@@ -49,6 +49,16 @@ def make_parser():
     csv_cmd.add_argument("--departure-timezone")
     csv_cmd.add_argument("--out")
 
+    bulk = commands.add_parser("import-bulk-csv", help="Normalize grouped multi-route CSVs with optional temporal splits.")
+    bulk.add_argument("--csv", required=True)
+    bulk.add_argument("--depots", required=True)
+    bulk.add_argument("--source-kind", required=True, choices=sorted(ROUTE_SOURCES))
+    bulk.add_argument("--source-name", required=True)
+    bulk.add_argument("--train-end")
+    bulk.add_argument("--validation-end")
+    bulk.add_argument("--output-dir", required=True)
+    bulk.set_defaults(out=None)
+
     matrix = commands.add_parser("import-matrix", help="Normalize a labeled travel-time matrix CSV in seconds.")
     matrix.add_argument("--csv", required=True)
     matrix.add_argument("--source-kind", required=True, choices=sorted(MATRIX_SOURCES))
@@ -143,6 +153,11 @@ def main(argv=None) -> int:
                                      depots=load_depots(args.depots), depot_code=args.depot_code,
                                      route_id=args.route_id, split=args.split,
                                      departure_timezone=args.departure_timezone).to_dict()
+        elif args.command == "import-bulk-csv":
+            from .bulk import export_bulk_csv
+            data = export_bulk_csv(args.csv, args.output_dir, depots=load_depots(args.depots),
+                                   source_kind=args.source_kind, source_name=args.source_name,
+                                   train_end=args.train_end, validation_end=args.validation_end)
         elif args.command == "import-matrix":
             data = load_matrix_csv(args.csv, source_kind=args.source_kind, source_name=args.source_name).to_dict()
         elif args.command == "build-osrm-matrix":

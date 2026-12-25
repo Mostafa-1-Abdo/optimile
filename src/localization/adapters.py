@@ -68,6 +68,16 @@ def load_manifest_csv(
             rows.append(row)
             if len(rows) > 250:
                 raise ValueError("CSV exceeds the supported 250 delivery stops.")
+    return manifest_from_rows(rows, source_kind=source_kind, source_name=source_name,
+                              depots=depots, depot_code=depot_code, route_id=route_id or path.stem,
+                              split=split, departure_timezone=departure_timezone)
+
+
+def manifest_from_rows(rows, *, source_kind: str, source_name: str,
+                       depots: Mapping[str, Depot], route_id: str,
+                       depot_code: str | None = None, split: str = "unspecified",
+                       departure_timezone: str | None = None) -> RouteManifest:
+    """Validate one manifest's rows, shared by the single and bulk adapters."""
     if not rows:
         raise ValueError("CSV has no delivery stops.")
     station = _single_value([r.get("station_code") for r in rows], "station_code", depot_code)
@@ -98,7 +108,7 @@ def load_manifest_csv(
         except (KeyError, ValueError) as exc:
             raise ValueError(f"CSV row {i}: {exc}") from exc
     return RouteManifest(
-        route_id=route_id or path.stem, depot=depots[station], stops=tuple(stops),
+        route_id=route_id, depot=depots[station], stops=tuple(stops),
         source_kind=source_kind, source_name=source_name, split=split,
         departure_time=departure, departure_date=departure_date, departure_timezone=tz,
     )
