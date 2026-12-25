@@ -1,224 +1,179 @@
 <div align="center">
+  <img src="assets/logo.gif" alt="OptiMile" width="380" />
 
-<img src="assets/logo.gif" alt="OptiMile Animated Logo" width="380" />
+  # OptiMile
 
-# OptiMile
-### Route Intelligence & Last-Mile Optimization System
+  **Hybrid ML to RL Last Mile Routing System**
 
-**A parallel two-branch Machine Learning & Reinforcement Learning pipeline that predicts leg travel times, estimates per-stop service dwell durations in parallel, and solves open last-mile delivery routes with live ETA/ETD scheduling.**
+  Predict travel and service durations, optimize the delivery sequence, and turn a manifest into an actionable route plan.
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit%20Cloud-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://optimile.streamlit.app)
-[![Docker CI](https://github.com/Mostafa-1-Abdo/depi-ml-projects/actions/workflows/docker.yml/badge.svg)](https://github.com/Mostafa-1-Abdo/depi-ml-projects/actions/workflows/docker.yml)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](#quickstart)
-[![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-reference)
-[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](#route-intelligence-dashboard)
-[![LightGBM](https://img.shields.io/badge/Tier%201-LightGBM-02569B?style=flat-square)](#architecture)
-[![CatBoost](https://img.shields.io/badge/Tier%202-CatBoost-FFCC00?style=flat-square&logoColor=black)](#architecture)
-[![PPO](https://img.shields.io/badge/Tier%203-PPO%20%2B%202--opt%2FOr--opt-2FD6A1?style=flat-square)](#architecture)
+  [![Live demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://optimile.streamlit.app)
+  [![CI](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml/badge.svg)](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml)
+  [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](#quickstart)
+  [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-reference)
+  [![License MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
+  [Live demo](https://optimile.streamlit.app) · [Quickstart](#quickstart) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
 </div>
 
----
+## Overview
 
-## Why OptiMile?
+OptiMile is a route-intelligence research system for single-vehicle last-mile delivery. Distance alone is not a reliable measure of travel duration, and choosing a good sequence becomes difficult as the number of stops grows. OptiMile combines supervised learning, reinforcement learning and asymmetric local search to produce an ordered delivery itinerary.
 
-Last-mile delivery routing breaks down when static distance matrices ignore real-world travel dynamics and stop-level service times. **OptiMile** solves this as a **parallel two-branch inference system**:
+| Input | Output |
+| --- | --- |
+| Depot, delivery-stop coordinates, package features, optional zones and time windows | Optimized open-route stop order, estimated driving and planned service durations, per-stop ETA/ETD, baseline comparisons and an interactive map |
 
-1. **Branch 1 (Sequencing):** Predicts pairwise travel durations between the depot and every delivery stop using **LightGBM** (`Tier 1`), then optimizes the open-route visit sequence using a **PPO policy** refined with **2-opt / Or-opt** local search (`Tier 3`).
-2. **Branch 2 (ETA / Dwell):** Estimates stop-level dwell/service durations in parallel using **CatBoost** (`Tier 2`) on package and zone features, ensuring **Zero Service-Time Leakage** inside the optimizer.
-3. **Merging:** Combines both branches at **Serving / Streamlit** to output ordered stops, total shift duration, and per-stop ETA/ETD schedules.
+The original research objective is to optimize the sequence using supplied travel-time matrices. The extended three-tier product additionally predicts these matrices and planned service durations from manifest features.
 
-The system is built with both a **FastAPI** REST backend and a dark-mode **Streamlit Route Intelligence** dashboard.
-
----
-
-## Live Demo & Deployment Note
-
-- **Live Demo:** [`optimile.streamlit.app`](https://optimile.streamlit.app)
-- **How the live demo is deployed:** The **FastAPI backend** (`src/serving/app.py`) is a core part of the project architecture. However, since we didn't find a suitable hosting setup for the heavy multi-model backend, we configured the **Streamlit** app (`src/serving/dashboard.py`) to call the inference pipeline directly in-process via `src/serving/predictor.py`, and deployed that live on Streamlit Cloud.
-- **FastAPI Backend:** The API server and `Dockerfile` remain fully implemented in the repository for running the full separated backend/frontend setup locally or on a dedicated server.
-
----
+**Scope:** one known depot, one vehicle, an open route (depot to final stop), no guaranteed time-window feasibility, and no live-traffic feed.
 
 ## Architecture
 
-```text
-  JSON Payload / CSV Manifest / Inline Edits
-                      │
-          ┌───────────┴───────────┐
-          ▼                       ▼
-  ┌───────────────┐       ┌──────────────────────────┐
-  │ FastAPI       │       │ Streamlit Dashboard      │
-  │ src/serving/  │       │ src/serving/dashboard.py │
-  │ app.py        │       │ • Dark-mode UI + Logo    │
-  │               │       │ • pydeck Map & Fullscreen│
-  └───────┬───────┘       └────────────┬─────────────┘
-          └───────────┬────────────────┘
-                      ▼
-        ┌───────────────────────────┐
-        │ src/serving/predictor.py  │
-        │ Artifact checks & warmup  │
-        └─────────────┬─────────────┘
-                      ▼
-        ┌───────────────────────────┐
-        │ src/inference/            │
-        │ Parallel 2-Branch Pipeline│
-        └───────┬───────────┬───────┘
-                │           │
-     ┌──────────▼───────────▼──┐    ┌───────────────────────────┐
-     │ Branch 1: Sequencing    │    │ Branch 2: Parallel ETA    │
-     │ Tier 1 (LightGBM)       │    │ Tier 2 (CatBoostReg.)     │
-     │    ▼                    │    │ Per-stop service dwell    │
-     │ Tier 3 (PPO + 2/Or-opt) │    │ (NOT fed into Tier 3)     │
-     └──────────┬──────────────┘    └─────────────┬─────────────┘
-                └──────────────┬──────────────────┘
-                               ▼
-              Merged at Serving / Streamlit (ETA/ETD)
+```mermaid
+flowchart TD
+    M["CSV manifest / manual stop input"] --> UI["Streamlit dashboard"]
+    J["JSON request"] --> API["FastAPI"]
+    UI --> P["Serving predictor: validation and artifact loading"]
+    API --> P
+    P --> T1["Tier 1 · LightGBM<br/>Pairwise travel-time prediction"]
+    P --> T2["Tier 2 · CatBoost<br/>Planned service-time prediction"]
+    T1 -->|"Directed N × N travel-time matrix"| T3["Tier 3 · Pointer Actor-Critic<br/>BC → Masked PPO → Best-of-K<br/>2-opt / Or-opt"]
+    T3 -->|"Optimized stop sequence"| S["Schedule and route metrics"]
+    T1 -->|"Travel costs"| S
+    T2 -->|"Per-stop duration vector"| S
+    S --> O["Route plan · drive/service estimates · ETA/ETD"]
 ```
 
-| Tier | Module | Core Method / Artifact | Output |
-| :--- | :--- | :--- | :--- |
-| **Tier 1** | `tier1_inference` | `LightGBM` (travel-time matrix predictor) | Pairwise leg drive durations (s) |
-| **Tier 2** | `tier2_inference` | `CatBoostRegressor` (`tier2_best_tree_model.joblib`) | Per-stop service/dwell time (s) — parallel |
-| **Tier 3** | `tier3_inference` | `PPO_BestOfK_2opt_Oropt` | Open-route stop order & route score |
+| Tier | Model / method | Output |
+| --- | --- | --- |
+| **1 · Travel time** | LightGBM (33 features) | Directed pairwise travel-time matrix, seconds |
+| **2 · Planned service time** | CatBoost (28 features) | Estimated planned service duration per stop, seconds |
+| **3 · Routing** | Pointer Actor-Critic, behavior cloning, masked PPO, Best-of-K and asymmetric 2-opt/Or-opt | Open-route sequence beginning at the depot |
 
-> **Planning Note & Data Governance:** Time-window fields (`has_time_window`, `tw_start_h`, `tw_end_h`) are used as **model features** rather than hard feasibility constraints. Because ~92% of packages lack hard time windows, **Tier 2** runs in parallel for ETA/shift duration and is **not** fed into **Tier 3** routing decisions (**Zero Service-Time Leakage**).
+**Zero Service-Time Leakage:** Tier 2 is a logically independent branch for scheduling; its output is never passed into Tier 3. The optimizer uses the Tier 1 travel-time matrix and routing features. For a fixed set of stops and a static service-time vector, adding those durations to the driving time does not change the driving-time-minimizing ordering. The current inference code runs the tiers sequentially; the diagram describes data dependencies, not concurrent execution.
 
----
+Time-window features are used as inputs, not enforced as hard constraints.
 
-## Verified Benchmarks & Data Governance
+## Verified Benchmarks
 
-- **Dataset & Split:** Expanded from the Amazon Last Mile Routing Research Challenge 2021 (`9,184` routes across 5 US cities); route-level `70/15/15` split (`seed 42`) with `407` hold-out test routes.
-- **Zero Service-Time Leakage:** Tier 2 runs in parallel for ETA/shift duration and is **not** fed into Tier 3 routing decisions. Full `VRPTW` enforcement and routing-aware E2E loss remain future work.
+The following are the recorded V1 experimental results, not new measurements from the current deployment.
 
-| Evaluation Scope | Metric | Result |
-| :--- | :--- | :--- |
-| **Tier 1 (`LightGBM`)** | Transit-time matrix | `MAE 45.21 s` · `R² 0.946` |
-| **Tier 2 (`CatBoost`)** | Service-time model (parallel) | `MAE 49.17 s` |
-| **Tier 3 Standalone (True matrices, 407 routes)** | Gain vs. human drivers | **+11.63%** |
-| **E2E Check (`Tier 1 → Tier 3`, 10 routes)** | Cascading gap (future work) | **+22.18%** |
+**Dataset:** Amazon Last Mile Routing Research Challenge (ALMRRC) 2021 · 9,184 routes across five US cities · 6,112 model-build routes and 3,072 challenge-evaluation routes. JSON was converted into Parquet; supervised preparation uses a route-level 70/15/15 split with seed 42. The Tier 3 standalone benchmark and the smaller cascading experiment are separate evaluations.
 
----
+### Supervised models
 
-## Verified Smoke-Test Benchmark (`DLA3`, 4 stops)
+| Model | Validation MAE | Test MAE | Test R² |
+| --- | ---: | ---: | ---: |
+| Tier 1 · LightGBM | 45.2112 s | 45.2573 s | 0.9468 |
+| Tier 2 · CatBoost | 49.0524 s | 49.1665 s | 0.2960 |
 
-| Metric | Result |
-| :--- | :--- |
-| **Optimized Sequence** | `DEPOT_DLA3 → S2 → S4 → S1 → S3` |
-| **Drive Time (Tier 1 LightGBM + Tier 3)** | `27.6 min` (`1,655.15 s`) |
-| **Service Time (Tier 2 CatBoost)** | `7.5 min` (`448.50 s`) |
-| **Total Route Duration** | `35.1 min` (`2,103.65 s`) |
-| **Saving vs. Input Order** | **+23.13%** (vs. `2,153.05 s`) |
-| **Saving vs. Nearest Neighbor** | **+2.59%** (vs. `1,699.10 s`) |
+Tier 2 learns the **planned service-time** label from Amazon package information; observed door-to-door dwell duration is not available as a measured target.
 
----
+### Standalone routing — true matrices, 407 hold-out routes
+
+| Strategy | Mean driving time |
+| --- | ---: |
+| Nearest Neighbor | 9.3758 h |
+| Human driver order | 2.6962 h |
+| Behavior-cloned Pointer policy | 2.7952 h |
+| PPO Best-of-K | 2.8047 h |
+| NN + 2-opt / Or-opt | 2.4651 h |
+| **PPO Best-of-K + 2-opt / Or-opt** | **2.3825 h** |
+
+**11.63% less driving time vs. driver order; 74.59% vs. Nearest Neighbor.** These are benchmark results on supplied true matrices, not measured live fleet savings.
+
+### End-to-end cascading check — predicted matrices, 10 test routes
+
+| Measurement | Mean |
+| --- | ---: |
+| Tier 3 with true matrices | 2.1901 h |
+| Tier 1 → Tier 3 with predicted matrices | 2.6588 h |
+| Driver order | 2.5067 h |
+| **Mean per-route cascading gap** | **+22.18%** |
+
+The separate 10-route check measures how routing quality changes when Tier 3 uses predicted rather than supplied matrices. It is not the 407-route standalone test and should not be combined with it. The gap motivates improving travel-cost learning and re-evaluating the integrated system on a broader held-out population.
+
+<details>
+<summary>Recorded four-stop smoke-test example (DLA3)</summary>
+
+Using estimated costs, the recorded example optimized the sequence to DEPOT_DLA3 → S2 → S4 → S1 → S3: 27.6 min drive, 7.5 min service and 35.1 min total, with 23.13% estimated driving-time saving vs. input order and 2.59% vs. Nearest Neighbor. This was a demonstration, not an independent real-world benchmark. [Example manifest](examples/manifest.csv).
+
+</details>
 
 ## Route Intelligence Dashboard
 
-The Streamlit UI (`src/serving/dashboard.py`) runs directly on top of `src/serving/predictor.py`—no FastAPI or Docker container required for local exploration or Streamlit Cloud hosting.
+[Open the live demo](https://optimile.streamlit.app).
 
-- **Interactive `pydeck` Map:** Switch between `Entire route`, `Delivery stops only` (ideal when a depot sits far from a dense delivery cluster), or single-stop focus.
-- **Fullscreen Mode:** Expands the map to fill the viewport while keeping the manifest mounted off-screen so inline edits survive exiting fullscreen.
-- **Exact Web Mercator Framing:** `Fit route` recalculates camera center and zoom using 512px Web Mercator math tailored to standard or fullscreen viewports.
-- **Smart Input Guard:** Tracks a SHA-256 signature of the manifest and depot to clear stale routes automatically, while keeping `HH:MM` departure clock updates live.
-- **Safe Manifest I/O:** Import CSVs (auto-detects `station_code` and `departure_time` if present), edit inline, and export formula-sanitized schedule and route CSVs.
+- Import a CSV manifest or enter stops manually; choose a supported depot and departure time.
+- Optimize the sequence and display estimated driving, service and total duration.
+- Compare estimated driving time against input order and Nearest Neighbor.
+- Inspect the interactive pydeck route map (including fullscreen and stop focus) and export the itinerary.
 
----
-
-## Project Structure
-
-```text
-optimile/
-├── assets/
-│   └── logo.gif                     # Animated brand mark rendered in dashboard empty state
-├── data/
-│   ├── processed/                   # Processed datasets (ignored via .gitignore; .gitkeep tracked)
-│   └── raw/                         # Raw datasets (ignored via .gitignore; .gitkeep tracked)
-├── notebooks/
-│   ├── tier1/
-│   │   ├── linear_models.ipynb
-│   │   └── tree_based_models.ipynb
-│   ├── tier2/
-│   │   └── tree_based_models.ipynb
-│   └── tier3/
-│       └── PPO.ipynb
-├── scripts/
-│   └── export_eval_route_csv.py
-├── src/
-│   ├── __init__.py
-│   ├── prepare_data.py
-│   ├── verify_data.py
-│   ├── inference/
-│   │   ├── __init__.py
-│   │   ├── feature_engineering.py
-│   │   ├── tier1_inference.py
-│   │   ├── tier2_inference.py
-│   │   ├── tier3_inference.py
-│   │   └── tier_integration.py
-│   ├── pipeline/
-│   │   ├── __init__.py
-│   │   ├── config.yaml
-│   │   ├── evaluate_e2e.py
-│   │   ├── paths.py
-│   │   ├── run_pipeline.py
-│   │   └── tracker.py
-│   └── serving/
-│       ├── __init__.py
-│       ├── app.py                   # FastAPI REST API server
-│       ├── dashboard.py             # Streamlit Route Intelligence UI
-│       └── predictor.py             # Model warmup, artifact checks, live route prediction
-├── workspace/                       # Runtime artifacts, MLflow DB & reports (ignored via .gitignore; .gitkeep tracked)
-├── .dockerignore
-├── .gitignore
-├── Dockerfile                       # Container build for server deployment
-├── README.md
-├── requirements-serving.txt         # Serving runtime dependencies
-└── requirements.txt                 # Full project dependencies
-```
-
----
+The public Streamlit deployment runs the predictor directly in-process. The separate FastAPI backend and Docker image are available for local or dedicated-host serving; the API is **not** a separately deployed public endpoint. The existing demo should be smoke-tested before changing its repository binding.
 
 ## Quickstart
 
-### 1. Install Dependencies
+### 1. Install the application
+
+Python 3.12 is recommended; the Docker image uses 3.12. Use the pinned serving libraries with compatible model artifacts.
+
 ```bash
-git clone <your-repo-url>
-cd DEPI-ML-Projects/optimile
-pip install -r requirements-serving.txt
+git clone https://github.com/Mostafa-1-Abdo/optimile.git
+cd optimile
+python -m venv .venv
+# Windows Git Bash:
+source .venv/Scripts/activate
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-### 2. Launch the Streamlit Dashboard
+### 2. Obtain model artifacts
+
+The Git repository intentionally excludes the trained models, history tables and evaluation data. Populate `workspace/artifacts/tier1`, `tier2` and `tier3` with the eight required files, or configure access to a trusted Hugging Face model repository. See the [reproducibility and artifacts guide](docs/reproducibility.md#serving-artifacts) for the exact filenames and environment variables.
+
+### 3. Launch the dashboard
+
 ```bash
 python -m streamlit run src/serving/dashboard.py
 ```
-Open `http://localhost:8501`.
 
-**CSV Manifest Columns:**
-- **Required:** `stop_id`, `lat`, `lng`, `packages`, `volume_cm3`, `max_pkg_volume_cm3`
-- **Optional:** `station_code`, `departure_time`, `zone_id`, `has_time_window`, `tw_start_h`, `tw_end_h`
+Open http://localhost:8501. Upload [examples/manifest.csv](examples/manifest.csv) to try a four-stop input.
 
-### 3. Launch the FastAPI Server
+Required CSV columns: `stop_id`, `lat`, `lng`, `packages`, `volume_cm3`, `max_pkg_volume_cm3`. Optional: `station_code`, `departure_time`, `zone_id`, `has_time_window`, `tw_start_h`, `tw_end_h`.
+
+### 4. Run the API (optional)
+
 ```bash
 python -m uvicorn src.serving.app:app --host 127.0.0.1 --port 8000
 ```
-- **Health check:** `http://127.0.0.1:8000/health`
-- **Swagger UI:** `http://127.0.0.1:8000/docs`
 
----
+- Health: http://127.0.0.1:8000/health
+- Swagger UI: http://127.0.0.1:8000/docs
+
+Or build a CPU-serving container, with local artifacts mounted read-only:
+
+```bash
+docker build -t optimile:local .
+# From the repository root (macOS/Linux); see the guide for Windows/remote artifacts.
+docker run --rm -p 8000:8000 -v "$(pwd)/workspace/artifacts:/app/workspace/artifacts:ro" optimile:local
+```
+
+See [data preparation, training, Docker and evaluation](docs/reproducibility.md) for the full offline workflow.
 
 ## API Reference
 
 | Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Verifies Tier 1–3 artifacts and warmup status |
-| `GET` | `/stations` | Lists available depot stations |
-| `GET` | `/routes` | Lists cached/available routes |
-| `POST` | `/predict/route` | Runs live Tier 1–3 optimization on custom stops JSON |
-| `POST` | `/predict/by-id` | Runs prediction on a route by ID |
-| `GET` | `/metrics/e2e` | Returns offline E2E evaluation metrics |
+| --- | --- | --- |
+| GET | `/health` | Checks presence of serving artifacts; not a model-accuracy or warmup guarantee |
+| GET | `/stations` | Lists supported US depot stations |
+| GET | `/routes` | Lists routes in the optional local route cache |
+| POST | `/predict/route` | Optimizes custom stops; one supported depot, 1–250 delivery stops |
+| POST | `/predict/by-id` | Optimizes a route from the optional cache |
+| GET | `/metrics/e2e` | Returns the saved offline evaluation report, if present |
 
 <details>
-<summary><b>Sample Request — <code>POST /predict/route</code></b></summary>
+<summary>Sample request — POST /predict/route</summary>
 
 ```json
 {
@@ -233,3 +188,66 @@ python -m uvicorn src.serving.app:app --host 127.0.0.1 --port 8000
 }
 ```
 </details>
+
+## Project Structure
+
+```text
+optimile/
+├── .github/workflows/        # CI: unit tests, dependency and Docker smoke checks
+├── assets/                   # Project branding
+├── data/                     # Raw & processed datasets (ignored)
+├── docs/                     # Reproducibility and artifact setup
+├── examples/                 # Example CSV manifest
+├── notebooks/
+│   ├── tier1/                # Linear and tree-based travel-time experiments
+│   ├── tier2/                # Planned service-time experiments
+│   └── tier3/                # Behavior cloning, PPO and local search
+├── scripts/                  # Evaluation-route CSV export
+├── src/
+│   ├── prepare_data.py       # Route-level split and Parquet preparation
+│   ├── verify_data.py        # Dataset validation
+│   ├── inference/            # Feature engineering, three tiers, integration
+│   ├── pipeline/             # Configuration, paths, evaluation, MLflow
+│   └── serving/              # FastAPI, Streamlit and shared predictor
+├── tests/                    # Artifact-free regression and smoke tests
+├── workspace/                # Model artifacts, reports and MLflow (ignored)
+├── .env.example
+├── .dockerignore
+├── .gitignore
+├── Dockerfile
+├── LICENSE
+├── README.md
+├── requirements-serving.txt  # API/runtime
+├── requirements-training.txt # Additional offline training dependencies
+└── requirements.txt          # Dashboard + API/runtime
+```
+
+## Testing
+
+```bash
+python -m compileall -q src scripts tests
+python -m unittest discover -s tests -v
+```
+
+Tests exercise path resolution, reporting, service-time isolation and routing invariants without downloading or loading model artifacts. CI also builds the API Docker image and checks that health reports missing artifacts when started without models. Real-route benchmarks require the corresponding trained artifacts and evaluation datasets.
+
+## Limitations
+
+- V1 is based on historical US delivery data and fixed supported US depot coordinates; it has not been validated for Egypt.
+- No live traffic, fleet assignment, capacity-constrained multi-vehicle routing or hard time-window guarantees.
+- Planned service duration is an estimated label, not a directly observed dwell time. ETAs are planning estimates.
+- The live-demo comparison uses the predicted matrix; it does not establish real-world driving-time savings.
+- An independently hosted multi-model backend needs suitable memory and operational monitoring.
+
+## Roadmap
+
+| Phase | Focus |
+| --- | --- |
+| V1 baseline | Reproducible setup, documented experiments, tests and stable deployment |
+| V2 localization | Identify or acquire representative Egyptian delivery data; build calibrated simulations where real data is unavailable; benchmark V1 transfer and retrain on local evidence |
+| Routing quality | Reduce cascading error; compare against strong classical baselines on larger test sets |
+| Operational extensions | Dynamic re-routing, traffic-aware inputs, multi-vehicle assignment and time-window constraints |
+
+## Attribution & License
+
+OptiMile originated as the DEPI Round 5 machine-learning graduation project. This repository is the independent continuation of that work. Research data: Amazon Last Mile Routing Research Challenge 2021 (subject to its own terms). Project code: [MIT License](LICENSE).
