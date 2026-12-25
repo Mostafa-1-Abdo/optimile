@@ -94,13 +94,6 @@ Tier 2 learns the **planned service-time** label from Amazon package information
 
 The separate 10-route check measures how routing quality changes when Tier 3 uses predicted rather than supplied matrices. It is not the 407-route standalone test and should not be combined with it. The gap motivates improving travel-cost learning and re-evaluating the integrated system on a broader held-out population.
 
-<details>
-<summary>Recorded four-stop smoke-test example (DLA3)</summary>
-
-Using estimated costs, the recorded example optimized the sequence to DEPOT_DLA3 → S2 → S4 → S1 → S3: 27.6 min drive, 7.5 min service and 35.1 min total, with 23.13% estimated driving-time saving vs. input order and 2.59% vs. Nearest Neighbor. This was a demonstration, not an independent real-world benchmark. [Example manifest](examples/manifest.csv).
-
-</details>
-
 ## Route Intelligence Dashboard
 
 [Open the live demo](https://optimile.streamlit.app).
@@ -130,7 +123,7 @@ python -m pip install -r requirements.txt
 
 ### 2. Obtain model artifacts
 
-The Git repository intentionally excludes the trained models, history tables and evaluation data. Populate `workspace/artifacts/tier1`, `tier2` and `tier3` with the eight required files, or configure access to a trusted Hugging Face model repository. See the [reproducibility and artifacts guide](docs/reproducibility.md#serving-artifacts) for the exact filenames and environment variables.
+The Git repository intentionally excludes the trained models, history tables and full datasets. A small evaluation-route manifest is included for demonstration. Populate `workspace/artifacts/tier1`, `tier2` and `tier3` with the eight required files, or configure access to a trusted Hugging Face model repository. See the [reproducibility and artifacts guide](docs/reproducibility.md#serving-artifacts) for the exact filenames and environment variables.
 
 ### 3. Launch the dashboard
 
@@ -138,7 +131,7 @@ The Git repository intentionally excludes the trained models, history tables and
 python -m streamlit run src/serving/dashboard.py
 ```
 
-Open http://localhost:8501. Upload [examples/manifest.csv](examples/manifest.csv) to try a four-stop input.
+Open http://localhost:8501 and upload [`examples/sample_eval_route.csv`](examples/sample_eval_route.csv) to run a realistic **162-stop manifest from the DLA7 depot**, exported from the Amazon challenge evaluation data. The departure field is prefilled with 15:45; the CSV is a reformatted subset with package-level data aggregated per stop. Its time-window bounds are placeholder zeros, not usable delivery deadlines. The file is intended for a functional inference demonstration, not an independent accuracy benchmark. Its input order is the manifest order, not necessarily the human driver's actual sequence.
 
 Required CSV columns: `stop_id`, `lat`, `lng`, `packages`, `volume_cm3`, `max_pkg_volume_cm3`. Optional: `station_code`, `departure_time`, `zone_id`, `has_time_window`, `tw_start_h`, `tw_end_h`.
 
@@ -197,7 +190,7 @@ optimile/
 ├── assets/                   # Project branding
 ├── data/                     # Raw & processed datasets (ignored)
 ├── docs/                     # Reproducibility and artifact setup
-├── examples/                 # Example CSV manifest
+├── examples/                 # 162-stop evaluation-route CSV manifest
 ├── notebooks/
 │   ├── tier1/                # Linear and tree-based travel-time experiments
 │   ├── tier2/                # Planned service-time experiments
@@ -250,4 +243,6 @@ Tests exercise path resolution, reporting, service-time isolation and routing in
 
 ## Attribution & License
 
-OptiMile originated as the DEPI Round 5 machine-learning graduation project. This repository is the independent continuation of that work. Research data: Amazon Last Mile Routing Research Challenge 2021 (subject to its own terms). Project code: [MIT License](LICENSE).
+OptiMile originated as the DEPI Round 5 machine-learning graduation project. This repository is the independent continuation of that work. Project code: [MIT License](LICENSE).
+
+**Research data and example manifest:** [2021 Amazon Last Mile Routing Research Challenge Dataset](https://registry.opendata.aws/amazon-last-mile-challenges/), copyright Amazon.com, Inc. or its affiliates. The dataset is licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The bundled `examples/sample_eval_route.csv` is an adapted subset (CSV conversion with stop-level package aggregates and placeholder time-window bounds) distributed under the source dataset's terms for noncommercial research and demonstration. It is not covered by the project's MIT license. The source dataset uses obfuscated locations and regenerated identifiers. No Amazon endorsement is implied.
