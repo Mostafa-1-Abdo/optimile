@@ -1,5 +1,0 @@
-stop_id,lat,lng,packages,volume_cm3,max_pkg_volume_cm3,zone_id,station_code,departure_time
-S1,34.015,-118.130,2,8000,5000,A-1.2B,DLA3,08:00
-S2,34.022,-118.155,1,3000,3000,A-1.2C,DLA3,08:00
-S3,34.009,-118.120,4,15000,6000,B-2.1A,DLA3,08:00
-S4,34.030,-118.140,1,2500,2500,B-2.1A,DLA3,08:00
