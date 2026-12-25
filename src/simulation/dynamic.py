@@ -17,7 +17,7 @@ import numpy as np
 from src.localization.schema import Depot, RouteManifest, Stop, TravelMatrix
 from src.routing.fleet import solve_fleet
 from src.routing.schedule import evaluate_schedule
-from .map_paths import road_matrix_for_manifest, route_lines
+from .map_paths import planning_road_costs, route_lines
 from .predictor import _artifact, predict_travel_matrix, predict_service
 from .traffic import adjusted_graph, in_area, scenario
 
@@ -116,13 +116,8 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
             cards.append(c)
             continue
         m = shifted_manifest(state, vehicle, stops)
-        base = road_matrix_for_manifest(graph, m)
+        base, additional, blocked = planning_road_costs(graph, weighted, m)
         normal = predict_travel_matrix(m, base, _artifact(artifacts, "tier1"))
-        if traffic["affected_edges"]:
-            updated = road_matrix_for_manifest(weighted, m)
-            additional = np.maximum(0., updated.values - base.values)
-        else:
-            additional = np.zeros_like(base.values)
         costs = TravelMatrix(m.node_ids, normal.values + additional, "model_prediction",
                              "Simulation-trained travel estimates plus traffic snapshot delta")
         planned = predict_service(m, _artifact(artifacts, "tier2"))
@@ -130,7 +125,9 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
         prior = previous_cards.get(vehicle) if stabilize else None
         fixed_order = prior["sequence"] if prior else None
         fixed_schedule = None
-        if fixed_order and fixed_order[0] == m.depot.node_id and set(fixed_order) == set(m.node_ids):
+        idx = {k:i for i,k in enumerate(m.node_ids)}
+        if (fixed_order and fixed_order[0] == m.depot.node_id and set(fixed_order) == set(m.node_ids)
+                and not any(blocked[idx[a],idx[b]] for a,b in zip(fixed_order,fixed_order[1:]))):
             candidate = evaluate_schedule(planned, costs, fixed_order)
             if candidate["completion_seconds"] is not None and (
                 not state["enforce_windows"] or candidate["window_feasible"] is True
@@ -144,7 +141,7 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
             drive_seconds = fixed_schedule["drive_seconds"]
         else:
             result = solve_fleet(planned, costs, [{"vehicle_id": vehicle, "capacity_cm3": available_for_pending}],
-                                 capacity_only=not state["enforce_windows"], time_limit_seconds=1)
+                                 capacity_only=not state["enforce_windows"], time_limit_seconds=1, blocked_arcs=blocked)
             if result["status"] != "feasible":
                 if fixed_schedule is None:
                     raise ValueError(f"{vehicle}: {result.get('reason', 'No feasible remaining route.')} Previous dispatch unchanged.")
@@ -171,7 +168,7 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
         by_stop = {s.stop_id: s for s in planned.stops}
         idx = {k:i for i,k in enumerate(m.node_ids)}
         delta = sum(float(additional[idx[a],idx[b]]) for a,b in zip(order,order[1:]))
-        for number, row in enumerate(schedule["stops"], 1):
+        for number, row in enumerate(schedule["stops"], v["completed"] + 1):
             sid = row["stop_id"]
             stop = by_stop[sid]
             original = state["orders"][sid]["stop"]
@@ -207,11 +204,12 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
         s = o["stop"]
         if o["status"] != "pending":
             history.append({"stop_id": sid, "vehicle": o["vehicle"], "packages": s.packages,
-                            "status": o["status"], "checkpoint_seconds": o.get("checkpoint_seconds")})
+                            "status": o["status"], "checkpoint_seconds": o.get("checkpoint_seconds"),
+                            "order": o.get("completed_order")})
         if o["status"] == "completed":
             completed.append(sid)
             points.append({"id": sid, "lat": s.lat, "lng": s.lng, "completed": True,
-                           "vehicle": o["vehicle"], "packages": s.packages})
+                           "vehicle": o["vehicle"], "packages": s.packages, "order": o.get("completed_order")})
         elif o["status"] == "cancelled":
             cancelled.append(sid)
     return {"status": "dynamic", "dynamic": True, "input_kind": root.source_kind,
@@ -240,6 +238,7 @@ def apply(state, previous, event, graph, artifacts, live_snapshot=None):
             raise ValueError("Order has already been processed.")
         o["status"] = "completed"
         o["checkpoint_seconds"] = row["departure_seconds"]
+        o["completed_order"] = row["order"]
         v = draft["fleet"][vehicle]
         v.update(lat=o["stop"].lat, lng=o["stop"].lng, ready_seconds=row["departure_seconds"],
                  completed=v["completed"] + 1)

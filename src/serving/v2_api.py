@@ -88,7 +88,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 import numpy as np
-from src.simulation.map_paths import route_lines, road_matrix_for_manifest
+from src.simulation.map_paths import route_lines, road_matrix_for_manifest, planning_road_costs
 from src.routing.fleet import automatic_capacity
 from src.localization.schema import Depot, Stop
 from src.simulation.dynamic import dispatch_seed
@@ -266,6 +266,7 @@ def execute_plan(payload, manifest, base, reference=None):
     traffic_summary = {"source": "static", "affected_edges": 0}
     traffic_control = LIVE_TRAFFIC_CACHE.status()
     traffic_delta = None
+    blocked_arcs = None
     if road_graph is not None and traffic_control["available"]:
         try:
             snapshot, traffic_control = LIVE_TRAFFIC_CACHE.get(road_graph, force=payload.traffic_refresh)
@@ -275,9 +276,7 @@ def execute_plan(payload, manifest, base, reference=None):
             try:
                 weighted_graph, traffic_summary = traffic.adjusted_graph(road_graph, snapshot)
                 if traffic_summary["affected_edges"]:
-                    nominal = road_matrix_for_manifest(road_graph, manifest)
-                    updated = road_matrix_for_manifest(weighted_graph, manifest)
-                    traffic_delta = np.maximum(0., updated.values - nominal.values)
+                    _, traffic_delta, blocked_arcs = planning_road_costs(road_graph, weighted_graph, manifest)
                 else:
                     traffic_delta = np.zeros_like(base.values)
                 # Historical synthetic driver savings are not comparable to
@@ -289,6 +288,8 @@ def execute_plan(payload, manifest, base, reference=None):
                 traffic_control = {**traffic_control, "error": str(exc)}
     elif road_graph is None:
         traffic_control = {**traffic_control, "auto_enabled": False}
+    if blocked_arcs is not None and blocked_arcs.any() and vehicles is None:
+        vehicles = [{"vehicle_id": "Vehicle 1", "capacity_cm3": caps[0]}]
     result = predict_route(
         manifest,
         base,
@@ -298,6 +299,7 @@ def execute_plan(payload, manifest, base, reference=None):
         strategy_override=payload.strategy_override,
         traffic_delta=traffic_delta,
         prior_sequences=payload.prior_sequences,
+        blocked_arcs=blocked_arcs,
     )
     p = result["plan"]
     sequences = []

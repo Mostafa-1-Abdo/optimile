@@ -61,7 +61,7 @@ def load_strategy(artifact_root):
     return data
 
 
-def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,*,enforce_windows=False,vehicles=None,strategy_override=None,traffic_delta=None,prior_sequences=None):
+def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,*,enforce_windows=False,vehicles=None,strategy_override=None,traffic_delta=None,prior_sequences=None,blocked_arcs=None):
     t1=_artifact(artifact_root,'tier1');t2=_artifact(artifact_root,'tier2');strategy=load_strategy(artifact_root)
     predicted=predict_travel_matrix(manifest,road_matrix,t1);planned=predict_service(manifest,t2)
     if traffic_delta is not None:
@@ -75,7 +75,7 @@ def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,
     ppo_path=Path(artifact_root)/'tier3'
     if method=='ppo' and not (ppo_path/'tier3_config.json').exists():ppo_path=ppo_path/'ppo_candidate'
     if vehicles is not None:
-        result=solve_fleet(planned,predicted,vehicles,capacity_only=not enforce_windows,time_limit_seconds=2)
+        result=solve_fleet(planned,predicted,vehicles,capacity_only=not enforce_windows,time_limit_seconds=2,blocked_arcs=blocked_arcs)
         # Capacity-only optimization does not enforce windows. Independently
         # diagnose ETA/late stops for each assigned open route for dispatch UI.
         if result['status']=='feasible' and not enforce_windows:
@@ -88,6 +88,8 @@ def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,
                 matrix=TravelMatrix(tuple(order),predicted.values[np.ix_(indices,indices)],predicted.source_kind,predicted.source_name)
                 vehicle['diagnostic_schedule']=evaluate_schedule(subset,matrix,order)
         mode='fleet_ortools'
+    elif blocked_arcs is not None and np.any(blocked_arcs):
+        raise ValueError('Road availability restrictions require fleet routing.')
     elif enforce_windows:
         result=solve_time_windows(planned,predicted,time_limit_seconds=2);mode='single_ortools_windows'
     else:
@@ -95,14 +97,14 @@ def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,
         row=report['results'][0];result={'status':'feasible','sequence':row['sequence'],'drive_seconds':row['objective_drive_seconds'],
                                          'schedule':evaluate_schedule(planned,predicted,row['sequence'])};mode=method
     if prior_sequences and result['status']=='feasible':
-        result=stabilize_plan(planned,predicted,result,vehicles,enforce_windows,prior_sequences)
+        result=stabilize_plan(planned,predicted,result,vehicles,enforce_windows,prior_sequences,blocked_arcs)
     return {'schema_version':1,'source_kind':'simulation-trained','route_id':manifest.route_id,'tier1_model':t1['model_name'],
             'tier2_model':t2['model_name'],'tier3_method':mode,'status':result['status'],'plan':result,
             'predicted_matrix':predicted.to_dict(),'predicted_service_seconds':{s.stop_id:s.planned_service_seconds for s in planned.stops},
             'scope':'V2 simulation-trained model predictions; no actual Egyptian operational validation. Do not deploy without independent real-data evaluation.'}
 
 
-def stabilize_plan(manifest, matrix, optimized, vehicles, enforce_windows, prior_sequences):
+def stabilize_plan(manifest, matrix, optimized, vehicles, enforce_windows, prior_sequences, blocked_arcs=None):
     """Preserve valid existing assignments/orders when refreshed traffic gives
     no material reason to change them. Always recompute schedules and costs."""
     import math
@@ -122,6 +124,9 @@ def stabilize_plan(manifest, matrix, optimized, vehicles, enforce_windows, prior
             return optimized
         seen.extend(sequence[1:])
     if len(seen)!=len(expected) or set(seen)!=expected:
+        return optimized
+    if blocked_arcs is not None and any(blocked_arcs[lookup[a],lookup[b]]
+            for seq in prior_sequences.values() for a,b in zip(seq,seq[1:])):
         return optimized
     if vehicles is None:
         sequence=prior_sequences.get('Vehicle 1')

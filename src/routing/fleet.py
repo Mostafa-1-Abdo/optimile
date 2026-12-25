@@ -29,7 +29,8 @@ def automatic_capacity(manifest, vehicle_count):
 
 
 def solve_fleet(manifest: RouteManifest, matrix: TravelMatrix, vehicles, *,
-                capacity_only=False, assumed_service_seconds=None, time_limit_seconds=5):
+                capacity_only=False, assumed_service_seconds=None, time_limit_seconds=5,
+                blocked_arcs=None):
     if not isinstance(vehicles,list) or not 1 <= len(vehicles) <= 50:
         raise ValueError('Provide 1–50 vehicles with explicit capacities.')
     if isinstance(time_limit_seconds,bool) or not isinstance(time_limit_seconds,int) or not 1 <= time_limit_seconds <= 300:
@@ -50,6 +51,9 @@ def solve_fleet(manifest: RouteManifest, matrix: TravelMatrix, vehicles, *,
         raise ValueError('Vehicle IDs must be unique.')
     matrix=matrix.aligned(manifest.node_ids)
     n=len(manifest.node_ids);m=len(ids)
+    blocked = np.zeros((n,n), dtype=bool) if blocked_arcs is None else np.asarray(blocked_arcs)
+    if blocked.shape != (n,n) or blocked.dtype != np.bool_ or blocked.diagonal().any():
+        raise ValueError("Invalid directed road availability mask.")
     demand=[0.0];service=[0.0];windows=[None]
     for stop in manifest.stops:
         if stop.volume_cm3 is None:
@@ -100,12 +104,21 @@ def solve_fleet(manifest: RouteManifest, matrix: TravelMatrix, vehicles, *,
         return no_solution(' '.join(volume_errors) + ' Increase capacity or adjust the fleet.')
     if any(b is not None and b[0]>b[1] for b in window_ms):
         return no_solution('One or more windows have no feasible nonnegative service-start time at millisecond resolution.')
+    unavailable = [manifest.node_ids[j] for j in range(1,n)
+                   if all(blocked[i,j] for i in range(n) if i != j)]
+    if unavailable:
+        return no_solution("No accessible road to delivery stop(s): " + ", ".join(unavailable[:6]) + ".")
     try:
         from ortools.constraint_solver import pywrapcp,routing_enums_pb2
     except ImportError as exc:
         raise RuntimeError('Install requirements-benchmark.txt for OR-Tools.') from exc
     manager=pywrapcp.RoutingIndexManager(n+1,m,[0]*m,[n]*m)
     routing=pywrapcp.RoutingModel(manager)
+    # Never assign an unreachable road leg. Dummy open-route ends remain allowed.
+    for index in range(routing.Size()):
+        i=manager.IndexToNode(index)
+        for j in np.flatnonzero(blocked[i,1:])+1:
+            routing.NextVar(index).RemoveValue(manager.NodeToIndex(int(j)))
     def drive(a,b):
         i,j=manager.IndexToNode(a),manager.IndexToNode(b)
         return 0 if i==n or j==n else math.ceil(float(matrix.values[i,j])*1000)
@@ -130,7 +143,7 @@ def solve_fleet(manifest: RouteManifest, matrix: TravelMatrix, vehicles, *,
     params.time_limit.seconds=time_limit_seconds
     solution=routing.SolveWithParameters(params)
     if solution is None:
-        return no_solution('No candidate found within solver settings; infeasibility is not certified.')
+        return no_solution('No feasible route found with currently accessible roads and configured constraints.' if blocked.any() else 'No candidate found within solver settings; infeasibility is not certified.')
     assigned=[];results=[]
     for k,vehicle_id in enumerate(ids):
         idx=routing.Start(k);seq=[]
@@ -138,6 +151,8 @@ def solve_fleet(manifest: RouteManifest, matrix: TravelMatrix, vehicles, *,
             seq.append(manager.IndexToNode(idx));idx=solution.Value(routing.NextVar(idx))
         if not seq or seq[0]!=0 or any(i<=0 or i>=n for i in seq[1:]):
             raise RuntimeError('Fleet solver returned an invalid vehicle route.')
+        if any(blocked[a,b] for a,b in zip(seq,seq[1:])):
+            raise RuntimeError("Fleet solver selected an inaccessible road leg.")
         assigned.extend(seq[1:]);volume=math.fsum(demand[i] for i in seq)
         if volume>capacity[k]:
             raise RuntimeError('Fleet solution violated original volume capacity.')

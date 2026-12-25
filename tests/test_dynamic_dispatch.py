@@ -103,6 +103,8 @@ class DynamicTests(unittest.TestCase):
         self.update({"kind":"complete","vehicle":"Vehicle 1"})
         self.assertIn(first["stop_id"],self.result["completed"])
         self.assertEqual(len(self.result["pending"]),1)
+        self.assertEqual(self.result["pending"][0]["order"],2)
+        self.assertEqual(self.result["history"][0]["order"],1)
         self.assertEqual(self.state["fleet"]["Vehicle 1"]["ready_seconds"],first["departure_seconds"])
         self.assertEqual(self.state["fleet"]["Vehicle 1"]["lat"],stop.lat)
         self.assertEqual(self.state["fleet"]["Vehicle 1"]["lng"],stop.lng)
@@ -120,6 +122,44 @@ class DynamicTests(unittest.TestCase):
         self.assertNotIn("NEW-002",self.state["orders"])
         with self.assertRaisesRegex(ValueError,"Only a remaining"):
             apply(self.state,self.result,{"kind":"cancel","stop_id":first["stop_id"]},self.graph,None)
+
+    def test_live_closures_allow_feasible_open_route_and_keep_numbering(self):
+        from datetime import datetime, timezone
+        from src.simulation.map_paths import planning_road_costs
+        # Stop a becomes a directed sink. Visiting b then a is still possible,
+        # despite the unavailable a -> b and a -> depot pairs.
+        snapshot = {"source":"tomtom", "sampled_at":datetime.now(timezone.utc).isoformat(),
+                    "attempted":2,"readings":[
+                        {"shape":[[30.05,31.25],[30.05,31.245]],"confidence":.9,"multiplier":1.,"closed":True},
+                        {"shape":[[30.05,31.25],[30.053,31.245]],"confidence":.9,"multiplier":1.,"closed":True}]}
+        modified, stats = adjusted_graph(self.graph,snapshot)
+        self.assertEqual(stats["closed_edges"],2)
+        m=fixture_manifest()
+        _, _, blocked=planning_road_costs(self.graph,modified,m)
+        self.assertTrue(blocked[1,2]); self.assertFalse(blocked[2,1])
+        self.result=plan(self.state,self.graph,None)
+        self.state,self.result=apply(self.state,self.result,{"kind":"traffic_live"},self.graph,None,snapshot)
+        self.assertEqual(self.result["fleet"][0]["sequence"][1:],["b","a"])
+        self.assertEqual([r["order"] for r in self.result["pending"]],[1,2])
+        self.update({"kind":"complete","vehicle":"Vehicle 1"})
+        self.assertEqual(self.result["pending"][0]["order"],2)
+        self.assertEqual(self.result["completed"],["b"])
+        self.update({"kind":"complete","vehicle":"Vehicle 1"})
+        self.assertEqual(self.result["metrics"]["pending"],0)
+        self.assertEqual({r["stop_id"]:r["order"] for r in self.result["history"]},{"b":1,"a":2})
+
+    def test_live_closure_inaccessible_delivery_rejects_update_atomically(self):
+        from datetime import datetime, timezone
+        snapshot = {"source":"tomtom", "sampled_at":datetime.now(timezone.utc).isoformat(),
+                    "attempted":2,"readings":[
+                        {"shape":[[30.05,31.245],[30.05,31.25]],"confidence":.9,"multiplier":1.,"closed":True},
+                        {"shape":[[30.053,31.245],[30.05,31.25]],"confidence":.9,"multiplier":1.,"closed":True}]}
+        self.result=plan(self.state,self.graph,None)
+        with self.assertRaisesRegex(ValueError,"No accessible road to delivery stop.*a"):
+            apply(self.state,self.result,{"kind":"traffic_live"},self.graph,None,snapshot)
+        self.assertEqual(self.state["revision"],0)
+        self.assertEqual(self.state["traffic"]["source"],"static")
+        self.assertEqual(len(self.result["pending"]),2)
 
     def test_traffic_updates_predicted_time_and_remains_reversible(self):
         self.state["orders"]["b"]["status"]="cancelled"
@@ -209,6 +249,19 @@ class SharedTrafficCacheTests(unittest.TestCase):
             now[0]+=1
             cache.get(graph_fixture())
             self.assertEqual(fetch.call_count,3)
+
+    @unittest.skipUnless(importlib.util.find_spec("ortools") is not None,"optional OR-Tools dependency")
+    def test_initial_predictor_never_stabilizes_an_inaccessible_prior_sequence(self):
+        from src.simulation.predictor import predict_route
+        from src.simulation.map_paths import planning_road_costs
+        m=fixture_manifest(); g=graph_fixture()
+        keep=g["rows"]!=2
+        modified={**g,"rows":g["rows"][keep],"cols":g["cols"][keep],"base_seconds":g["base_seconds"][keep]}
+        base, extra, blocked=planning_road_costs(g,modified,m)
+        with patch("src.simulation.predictor._artifact",return_value={"model_name":"fixture"}), patch("src.simulation.predictor.load_strategy",return_value={"selected_method":"ortools"}), patch("src.simulation.predictor.predict_travel_matrix",side_effect=lambda m,b,p: TravelMatrix(m.node_ids,b.values,"model_prediction","fixture")), patch("src.simulation.predictor.predict_service",side_effect=lambda m,p: replace(m,stops=tuple(replace(s,planned_service_seconds=60) for s in m.stops))):
+            result=predict_route(m,base,".",vehicles=[{"vehicle_id":"Vehicle 1","capacity_cm3":4000}],traffic_delta=extra,blocked_arcs=blocked,prior_sequences={"Vehicle 1":[m.depot.node_id,"a","b"]})
+        self.assertEqual(result["status"],"feasible")
+        self.assertEqual(result["plan"]["vehicle_routes"][0]["sequence"],[m.depot.node_id,"b","a"])
 
     @unittest.skipUnless(importlib.util.find_spec("ortools") is not None,"optional OR-Tools dependency")
     def test_first_optimize_uses_traffic_delta_before_tier_three(self):

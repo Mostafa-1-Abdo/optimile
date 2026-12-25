@@ -87,14 +87,12 @@ def route_lines(graph, manifest, sequences, *, max_background_edges=12000):
     }
 
 
-def road_matrix_for_manifest(graph, manifest):
+def road_times_for_manifest(graph, manifest):
     """Independent static-road estimate for user-provided local scenarios.
 
     Stops must snap within 150 m of the bounded road network; no outside-network
     straight-line fallback. Same snapped node is allowed for adjacent deliveries.
     """
-    from src.localization.schema import TravelMatrix
-
     coords = np.asarray(graph["coords"], dtype=float)
     nodes = (manifest.depot, *manifest.stops)
     scale = np.array([111000.0, 111000.0 * np.cos(np.radians(coords[:, 0].mean()))])
@@ -110,7 +108,14 @@ def road_matrix_for_manifest(graph, manifest):
         (graph["base_seconds"], (graph["rows"], graph["cols"])),
         shape=(len(coords), len(coords)),
     )
-    values = dijkstra(net, directed=True, indices=snapped)[:, snapped]
+    return dijkstra(net, directed=True, indices=snapped)[:, snapped]
+
+
+def road_matrix_for_manifest(graph, manifest):
+    """Strict finite matrix for static research/input validation."""
+    from src.localization.schema import TravelMatrix
+
+    values = road_times_for_manifest(graph, manifest)
     if not np.isfinite(values).all():
         raise ValueError("Some stops are unreachable on the static road network.")
     return TravelMatrix(
@@ -119,3 +124,23 @@ def road_matrix_for_manifest(graph, manifest):
         "road_network_estimate",
         "Bounded Cairo OSM network; nominal road class speeds, no live traffic",
     )
+
+
+def planning_road_costs(graph, weighted_graph, manifest):
+    """Finite ML feature costs and delays, with unreachable directed arcs masked.
+
+    A finite placeholder is needed only for model feature shape. The solver
+    must prohibit every masked arc, including when preserving earlier routes.
+    """
+    from src.localization.schema import TravelMatrix
+
+    nominal = road_times_for_manifest(graph, manifest)
+    updated = nominal if weighted_graph is graph else road_times_for_manifest(weighted_graph, manifest)
+    blocked = ~np.isfinite(nominal) | ~np.isfinite(updated)
+    finite_nominal = np.where(np.isfinite(nominal), nominal, 0.)
+    delta = np.zeros_like(nominal)
+    np.subtract(updated, nominal, out=delta, where=~blocked)
+    np.maximum(delta, 0., out=delta)
+    base = TravelMatrix(manifest.node_ids, finite_nominal, "road_network_estimate",
+                        "Bounded Cairo OSM network; nominal road class speeds")
+    return base, delta, blocked
