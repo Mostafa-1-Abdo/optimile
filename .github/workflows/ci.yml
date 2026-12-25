@@ -68,3 +68,27 @@ jobs:
       - name: Stop container
         if: always()
         run: docker rm -f optimile-ci || true
+
+  research:
+    name: V2 matrix research and optional OR-Tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-benchmark.txt
+      - name: Install lightweight research stack
+        run: |
+          python -m pip install -r requirements-benchmark.txt
+          python -m pip check
+          python -c "import ortools, fastapi, httpx; print(ortools.__version__)"
+      - name: Exercise localization and research API without trained artifacts
+        run: |
+          python -m unittest discover -s tests -p "test_localization.py" -v
+          python -m unittest discover -s tests -p "test_routing_foundation.py" -v
+          python -m unittest discover -s tests -p "test_research_api.py" -v
+          python -m unittest discover -s tests -p "test_staging.py" -v
+          python -m src.localization benchmark-batch --cases examples/localization/fixture_cases.json --methods exact ortools

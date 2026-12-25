@@ -182,6 +182,10 @@ See [data preparation, training, Docker and evaluation](docs/reproducibility.md)
 ```
 </details>
 
+## V2 localization research (in development)
+
+The experimental [localization foundation](docs/localization.md) adds a portable route/depot/matrix contract, CSV and Amazon adapters, data readiness audits, staged travel/service labels, independent matrix-based benchmarks, and a local-only research API. It can compare alternative matrices on the same routes without loading the supervised models. PPO and OR-Tools are optional explicit benchmark strategies. **No Egyptian model or dataset results are claimed.** See the [Egyptian data intake and evaluation plan](docs/egypt-data-intake.md) and the stable [V1 tag](https://github.com/Mostafa-1-Abdo/optimile/tree/v1.0.0).
+
 ## Project Structure
 
 ```text
@@ -200,6 +204,8 @@ optimile/
 │   ├── prepare_data.py       # Route-level split and Parquet preparation
 │   ├── verify_data.py        # Dataset validation
 │   ├── inference/            # Feature engineering, three tiers, integration
+│   ├── localization/         # Portable data contract, adapters, audits and staging
+│   ├── routing/              # Matrix baselines and research evaluation
 │   ├── pipeline/             # Configuration, paths, evaluation, MLflow
 │   └── serving/              # FastAPI, Streamlit and shared predictor
 ├── tests/                    # Artifact-free regression and smoke tests
@@ -210,6 +216,7 @@ optimile/
 ├── Dockerfile
 ├── LICENSE
 ├── README.md
+├── requirements-benchmark.txt # Lightweight V2 research stack
 ├── requirements-serving.txt  # API/runtime
 ├── requirements-training.txt # Additional offline training dependencies
 └── requirements.txt          # Dashboard + API/runtime
