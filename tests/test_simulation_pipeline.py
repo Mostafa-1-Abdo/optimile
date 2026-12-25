@@ -259,6 +259,12 @@ class V2PipelineTests(unittest.TestCase):
         ):
             c = TestClient(app)
             self.assertEqual(c.get("/").status_code, 200)
+            for appearance in ("light", "dark"):
+                logo = c.get(f"/brand/logo-{appearance}.webp")
+                self.assertEqual(logo.status_code, 200)
+                self.assertEqual(logo.headers["content-type"], "image/webp")
+            self.assertEqual(c.get("/brand/logo.gif").status_code, 200)
+            self.assertEqual(c.get("/brand/logo-invalid.webp").status_code, 404)
             self.assertEqual(c.get("/research").status_code, 200)
             self.assertIn("Model laboratory", c.get("/research").text)
             self.assertNotIn("Model laboratory", c.get("/").text)

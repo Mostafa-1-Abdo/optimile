@@ -13,18 +13,24 @@
       <div class="topbar-inner">
         <a class="brand" href="/" aria-label="OptiMile home"
           ><img
+            id="brand-logo"
             class="brand-logo"
-            src="/brand/logo.gif"
+            src="/brand/logo-dark.webp"
             alt="OptiMile"
-            width="118"
-            height="66"
+            width="180"
+            height="101"
         /></a>
         <nav class="top-nav" aria-label="Main navigation">
-          <button data-page="planner" class="active" type="button">
-            Plan routes
+          <button
+            data-page="planner"
+            class="active"
+            type="button"
+            aria-current="page"
+          >
+            Plan
           </button>
           <button id="saved-link" type="button">
-            Saved plans <small id="saved-count">0</small>
+            Saved routes <small id="saved-count">0</small>
           </button>
           <button id="help-link" type="button">Help</button>
         </nav>
@@ -36,46 +42,57 @@
           title="Toggle appearance"
           aria-label="Toggle light and dark appearance"
         >
-          ◐ <span>Appearance</span>
+          <svg
+            id="theme-icon"
+            viewBox="0 0 24 24"
+            width="23"
+            height="23"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"
+            />
+          </svg>
         </button>
       </div>
     </header>
     <main class="product-main">
       <section id="planner" class="page">
-        <div class="intro">
-          <div>
-            <h1 id="page-title">Plan a delivery route.</h1>
-            <p>Choose delivery stops, set your fleet and optimize.</p>
-          </div>
-          <span class="preview-label" id="map-stage">Ready to plan</span>
-        </div>
-        <section class="kpis" id="kpis" hidden>
-          <article>
-            <small>Total drive time</small><strong>—</strong
-            ><span>Across all vehicles</span>
-          </article>
-          <article>
-            <small>Expected finish</small><strong>—</strong
-            ><span>Latest vehicle completion</span>
-          </article>
-          <article>
-            <small>Delivery stops</small><strong>—</strong
-            ><span>Assigned to vehicles</span>
-          </article>
-          <article>
-            <small>Vehicles in use</small><strong>—</strong
-            ><span>Used for this plan</span>
-          </article>
-        </section>
         <div class="planner-layout">
           <section class="configuration">
-            <div class="config-head"><h2>Dispatch settings</h2></div>
+            <div class="config-head">
+              <span class="brand-accent" aria-hidden="true"></span>
+              <h1 id="page-title">Plan deliveries</h1>
+              <p>Choose stops and prepare your fleet.</p>
+              <span class="sr-only" id="map-stage" role="status"
+                >Ready to plan</span
+              >
+            </div>
             <form id="plan-form">
-              <label for="input-mode">Delivery source</label
-              ><select id="input-mode">
-                <option value="catalog">Try a demo</option>
-                <option value="custom">Import a CSV</option>
-                <option value="manual">Add stops on the map</option>
+              <div
+                class="source-tabs"
+                role="group"
+                aria-label="Delivery source"
+              >
+                <button type="button" data-source="catalog" aria-pressed="true">
+                  Demo
+                </button>
+                <button type="button" data-source="custom" aria-pressed="false">
+                  Import CSV
+                </button>
+                <button type="button" data-source="manual" aria-pressed="false">
+                  On map
+                </button>
+              </div>
+              <select id="input-mode" hidden aria-label="Delivery source">
+                <option value="catalog">Demo</option>
+                <option value="custom">Import CSV</option>
+                <option value="manual">On map</option>
               </select>
               <div id="catalog-fields">
                 <label for="route">Delivery route</label
@@ -151,10 +168,33 @@
                 </div>
               </div>
 
-              <label for="vehicles">Vehicles available</label
-              ><input id="vehicles" type="number" min="1" max="6" value="1" />
+              <label for="vehicles">Fleet</label>
+              <div class="fleet-stepper">
+                <button
+                  id="fleet-minus"
+                  type="button"
+                  aria-label="Decrease vehicle count"
+                >
+                  −
+                </button>
+                <input
+                  id="vehicles"
+                  type="number"
+                  min="1"
+                  max="6"
+                  value="1"
+                  aria-label="Vehicle count"
+                />
+                <button
+                  id="fleet-plus"
+                  type="button"
+                  aria-label="Increase vehicle count"
+                >
+                  +
+                </button>
+              </div>
               <details id="fleet-options" class="advanced">
-                <summary>Capacity & delivery windows</summary>
+                <summary>Capacity & time windows</summary>
                 <label for="capacity">Capacity / vehicle (litres)</label
                 ><input
                   id="capacity"
@@ -182,7 +222,7 @@
                 >
               </details>
               <button id="run" class="primary" type="submit" disabled>
-                Optimize routes <span aria-hidden="true">↗</span>
+                Optimize routes <span aria-hidden="true">→</span>
               </button>
             </form>
             <div id="notice" class="notice" role="status">
@@ -191,47 +231,64 @@
           </section>
           <div class="workspace">
             <section class="panel map-panel">
-              <div class="section-head map-heading">
-                <div>
-                  <h3>Delivery map</h3>
-                  <p id="map-status" class="fine" role="status">
-                    Select your deliveries
-                  </p>
-                </div>
-                <div class="map-buttons">
-                  <button
-                    id="baseline"
-                    title="Compare with simulated driver"
-                    hidden
-                    disabled
-                  >
-                    Compare</button
-                  ><button id="fit" title="Fit route">Fit route</button
-                  ><button
-                    id="fullscreen"
-                    type="button"
-                    aria-pressed="false"
-                    title="Expand map"
-                  >
-                    ⛶ Full screen
-                  </button>
-                </div>
-              </div>
               <div id="map-wrap">
                 <div
                   id="map"
                   role="region"
                   aria-label="Interactive dispatch map of Cairo"
                 ></div>
-                <div
-                  class="map-layer-control"
-                  role="group"
-                  aria-label="Map style"
-                >
-                  <button id="street-map" type="button" aria-pressed="false">
-                    Street</button
-                  ><button id="offline-map" type="button" aria-pressed="true">
-                    Offline
+                <div class="map-tools">
+                  <div
+                    class="map-layer-control"
+                    role="group"
+                    aria-label="Map style"
+                  >
+                    <button id="street-map" type="button" aria-pressed="false">
+                      Street
+                    </button>
+                    <button id="offline-map" type="button" aria-pressed="true">
+                      Offline
+                    </button>
+                  </div>
+                  <button
+                    class="map-action"
+                    id="baseline"
+                    type="button"
+                    title="Compare with simulated driver"
+                    hidden
+                    disabled
+                  >
+                    Compare
+                  </button>
+                  <button
+                    class="map-action"
+                    id="fit"
+                    type="button"
+                    aria-label="Fit route"
+                    title="Fit route"
+                  >
+                    Fit
+                  </button>
+                  <button
+                    class="map-action icon-action"
+                    id="fullscreen"
+                    type="button"
+                    aria-pressed="false"
+                    aria-label="Full screen"
+                    title="Expand map"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="20"
+                      height="20"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M9 4H4v5m11-5h5v5m0 6v5h-5M4 15v5h5" />
+                    </svg>
                   </button>
                 </div>
                 <div id="map-empty">Your delivery points will appear here</div>
@@ -240,19 +297,38 @@
                 <div id="legend" class="legend">
                   <span>◆ Depot</span><span>● Stop</span>
                 </div>
-                <span id="map-data-scope">Static roads · no live traffic</span>
+                <span id="map-status" role="status"
+                  >Select your deliveries</span
+                >
               </div>
             </section>
+            <section
+              class="summary-dock"
+              id="kpis"
+              hidden
+              aria-label="Dispatch results"
+            >
+              <article><small>Total drive</small><strong>—</strong></article>
+              <article>
+                <small>Expected finish</small><strong>—</strong>
+              </article>
+              <article><small>Stops</small><strong>—</strong></article>
+              <article><small>Vehicles</small><strong>—</strong></article>
+              <button
+                id="manifest-link"
+                type="button"
+                class="text-button"
+                hidden
+              >
+                Delivery schedule <span aria-hidden="true">→</span>
+              </button>
+            </section>
+            <div class="under-map">
+              <p id="map-data-scope">
+                Central Cairo · Simulation estimates · Static roads
+              </p>
+            </div>
           </div>
-        </div>
-        <div class="under-map">
-          <p>
-            Available in central Cairo. Simulation-trained estimates, not live
-            delivery or traffic data.
-          </p>
-          <button id="manifest-link" type="button" class="text-button" hidden>
-            View delivery schedule ↓
-          </button>
         </div>
         <section id="draft-panel" hidden class="panel draft-panel">
           <div class="section-head">
@@ -419,10 +495,6 @@
           CSVs remain local.
         </p>
       </section>
-
-      <footer>
-        <span>OptiMile</span><span>Local route planning · v2</span>
-      </footer>
     </main>
     <dialog id="save-dialog" aria-labelledby="save-title">
       <form id="save-form">

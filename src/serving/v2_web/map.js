@@ -257,12 +257,26 @@ window.DispatchMap = (() => {
     if (baseMapData) drawBase();
   }
   function fit() {
-    if (bounds)
-      map.fitBounds(bounds, {
-        padding: [34, 34],
-        maxZoom: 16.5,
-        animate: false,
-      });
+    if (!bounds || !map) return;
+    const mapRect = q("map").getBoundingClientRect();
+    const dock = q("kpis");
+    const dockRect = dock.getBoundingClientRect();
+    const fullscreen =
+      document.fullscreenElement ||
+      document.querySelector(".map-panel.expanded-map");
+    const overlap =
+      !fullscreen &&
+      !dock.hidden &&
+      dockRect.top < mapRect.bottom &&
+      dockRect.bottom > mapRect.top
+        ? Math.min(mapRect.height * 0.4, mapRect.bottom - dockRect.top + 12)
+        : 0;
+    map.fitBounds(bounds, {
+      paddingTopLeft: [30, 30],
+      paddingBottomRight: [30, 30 + overlap],
+      maxZoom: 16.5,
+      animate: false,
+    });
   }
   function popup(p) {
     const detail = node("div", "map-detail");

@@ -71,7 +71,15 @@ const theme = q("theme");
 function setTheme(dark) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   theme.setAttribute("aria-pressed", String(dark));
+  theme.setAttribute(
+    "aria-label",
+    dark ? "Switch to light mode" : "Switch to dark mode",
+  );
+  q("brand-logo").src = dark
+    ? "/brand/logo-dark.webp"
+    : "/brand/logo-light.webp";
   DispatchMap.themeChanged();
+  requestAnimationFrame(() => DispatchMap.fit());
   try {
     localStorage.setItem("optimile-theme", dark ? "dark" : "light");
   } catch (e) {}
@@ -253,6 +261,7 @@ function renderPlan(data, animate = false) {
   DispatchMap.render(data, false, animate && data.status === "feasible");
   const feasible = data.status === "feasible";
   q("kpis").hidden = !feasible;
+  requestAnimationFrame(() => DispatchMap.fit());
   q("manifest-panel").hidden = !feasible;
   q("manifest-link").hidden = !feasible;
   q("map-stage").textContent = feasible ? "Routes ready" : "Review dispatch";
@@ -376,6 +385,15 @@ function renderRouteInfo() {
     : "";
 }
 function controls() {
+  for (const button of document.querySelectorAll("[data-source]")) {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.source === q("input-mode").value),
+    );
+  }
+  const rawCount = Number(q("vehicles").value);
+  q("fleet-minus").disabled = isSolving || rawCount <= 1;
+  q("fleet-plus").disabled = isSolving || rawCount >= 6;
   const manual = q("input-mode").value === "manual",
     custom = q("input-mode").value === "custom";
   q("catalog-fields").hidden = manual || custom;
@@ -789,6 +807,20 @@ q("route").onchange = () => {
   renderRouteInfo();
   refreshPreview();
 };
+for (const button of document.querySelectorAll("[data-source]")) {
+  button.onclick = () => {
+    if (q("input-mode").value === button.dataset.source) return;
+    q("input-mode").value = button.dataset.source;
+    q("input-mode").dispatchEvent(new Event("change"));
+  };
+}
+function adjustFleet(delta) {
+  const count = Number(q("vehicles").value) || 1;
+  q("vehicles").value = Math.min(6, Math.max(1, count + delta));
+  q("vehicles").dispatchEvent(new Event("input"));
+}
+q("fleet-minus").onclick = () => adjustFleet(-1);
+q("fleet-plus").onclick = () => adjustFleet(1);
 q("vehicles").oninput = () => {
   invalidateForFleet();
   controls();
@@ -900,7 +932,10 @@ q("plan-form").onsubmit = async (e) => {
       !catalog?.health.ready ||
       (q("input-mode").value === "manual" &&
         (!draftDepot || !draftStops.length));
-    q("run").textContent = "Optimize routes ↗";
+    q("run").replaceChildren(
+      document.createTextNode("Optimize routes "),
+      el("span", null, "→"),
+    );
   }
 };
 q("download").onclick = () => {
@@ -947,7 +982,14 @@ const mapPanel = document.querySelector(".map-panel");
 let fauxFullscreen = false;
 function fullscreenState(active) {
   q("fullscreen").setAttribute("aria-pressed", String(active));
-  q("fullscreen").textContent = active ? "Exit full screen" : "⛶ Full screen";
+  q("fullscreen").setAttribute(
+    "aria-label",
+    active ? "Exit full screen" : "Full screen",
+  );
+  q("fullscreen").title = active ? "Exit full screen" : "Full screen";
+  q("fullscreen").innerHTML = active
+    ? '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5m0 6v5h-5M4 15v5h5"/></svg>';
   setTimeout(() => {
     DispatchMap.resize();
     DispatchMap.fit();

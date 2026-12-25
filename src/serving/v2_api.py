@@ -597,6 +597,13 @@ def brand_logo():
     return FileResponse(ROOT / "assets" / "logo.gif", media_type="image/gif")
 
 
+@app.get("/brand/logo-{theme}.webp")
+def static_brand_logo(theme: str):
+    if theme not in {"light", "dark"}:
+        raise HTTPException(404, "Unknown logo appearance.")
+    return FileResponse(ROOT / "assets" / f"logo-{theme}.webp", media_type="image/webp")
+
+
 @app.get("/research")
 def research_home():
     return FileResponse(WEB / "research.html")

@@ -169,7 +169,12 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
                 "document.getElementById('fullscreen').getAttribute('aria-pressed') === 'false'"
             )
             # Unequal capacities, route filtering, cost and exports.
-            page.locator("#vehicles").fill("3")
+            page.locator("#fleet-plus").click()
+            page.locator("#fleet-plus").click()
+            assert page.locator("#vehicles").input_value() == "3"
+            page.locator("#fleet-minus").click()
+            assert page.locator("#vehicles").input_value() == "2"
+            page.locator("#fleet-plus").click()
             page.locator("#fleet-options summary").click()
             page.locator("#individual").check()
             for i, value in enumerate([200, 170, 160]):
@@ -196,10 +201,24 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.evaluate("window.scrollTo(0,0)")
             page.wait_for_timeout(350)
             if screenshot_dir:
-                page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_view.png"))
+                page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_dark.png"))
+            page.locator("#theme").click()
+            page.wait_for_timeout(400)
+            if screenshot_dir:
+                page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_light.png"))
+            # The floating summary must not obscure attribution.
+            dock = page.locator("#kpis").bounding_box()
+            attribution = page.locator(".leaflet-control-attribution").bounding_box()
+            assert dock["y"] + dock["height"] <= attribution["y"], (dock, attribution)
+            page.locator("#fullscreen").click()
+            page.wait_for_function("document.getElementById('fullscreen').getAttribute('aria-pressed') === 'true'")
+            assert page.locator("#map").bounding_box()["width"] > 1300
+            page.locator("#fullscreen").click()
+            page.wait_for_function("document.getElementById('fullscreen').getAttribute('aria-pressed') === 'false'")
+            page.locator("#theme").click()
             page.set_viewport_size({"width": 1440, "height": 1250})
             # Manual local creation; no new third-party tile requests.
-            page.locator("#input-mode").select_option("manual")
+            page.locator('[data-source="manual"]').click()
             page.wait_for_timeout(500)
             before = len(tiles)
             # Click known road-node coordinates using the mapping adapter's
@@ -279,7 +298,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             assert page.locator("#saved-results .saved-card").count() == 0
             page.locator('nav button[data-page="planner"]').click()
             # CSV sample input is also local and contains no reference truth.
-            page.locator("#input-mode").select_option("custom")
+            page.locator('[data-source="custom"]').click()
             page.locator("#sample").click()
             page.wait_for_function(
                 "document.getElementById('csv-info').textContent.includes('Synthetic sample loaded')"
@@ -293,6 +312,10 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             solved()
             assert len(tiles) == before
             page.locator("#theme").click()
+            assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-light.webp"
+            shot("05_light.png")
+            page.locator("#theme").click()
+            assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-dark.webp"
             shot("05_dark.png")
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(300)
