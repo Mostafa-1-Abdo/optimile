@@ -149,6 +149,15 @@ def make_parser():
     fleet.add_argument("--time-limit-seconds", type=int, default=5)
     fleet.add_argument("--out")
 
+    fleet_bench = commands.add_parser("compare-fleet", help="Compare validated multi-vehicle solver against simple greedy assignment.")
+    fleet_bench.add_argument("--manifest", required=True)
+    fleet_bench.add_argument("--matrix", required=True)
+    fleet_bench.add_argument("--vehicles", required=True)
+    fleet_bench.add_argument("--capacity-only", action="store_true")
+    fleet_bench.add_argument("--assumed-service-seconds", type=float)
+    fleet_bench.add_argument("--time-limit-seconds", type=int, default=5)
+    fleet_bench.add_argument("--out")
+
     bench = commands.add_parser("benchmark", help="Optimize and evaluate supplied directed matrices.")
     bench.add_argument("--manifest", required=True)
     bench.add_argument("--matrix", required=True)
@@ -271,6 +280,12 @@ def main(argv=None) -> int:
                                TravelMatrix.from_dict(read_json(args.matrix)), read_json(args.vehicles),
                                capacity_only=args.capacity_only, assumed_service_seconds=args.assumed_service_seconds,
                                time_limit_seconds=args.time_limit_seconds)
+        elif args.command == "compare-fleet":
+            from src.routing.fleet_benchmark import compare_fleet
+            data = compare_fleet(RouteManifest.from_dict(read_json(args.manifest)),
+                                 TravelMatrix.from_dict(read_json(args.matrix)), read_json(args.vehicles),
+                                 capacity_only=args.capacity_only, assumed_service_seconds=args.assumed_service_seconds,
+                                 time_limit_seconds=args.time_limit_seconds)
         elif args.command == "benchmark":
             data = _run_case(args.manifest, args.matrix, args.reference_matrix, args)
         else:

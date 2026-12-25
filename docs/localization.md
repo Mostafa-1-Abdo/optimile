@@ -187,6 +187,16 @@ python -m src.localization solve-fleet --manifest workspace/localization/dispatc
 
 The OR-Tools baseline assigns each stop exactly once, supports different volume capacities and service-start windows, and minimizes total estimated driving time on the static matrix. It independently verifies each candidate route's actual unrounded load, stop coverage, and schedule. Known package volume, planned service (or an explicit fallback), and known/no-window status are required. For an explicitly unconstrained comparison, `--capacity-only` ignores all service/window constraints, but still requires package volume. Output includes assigned stops, each vehicle's volume, capacity utilization, drive time and, when applicable, temporal diagnostics. Unused vehicles remain visible. No depot return, driver shift limit, vehicle fixed cost, weight constraints, multi-depot, split delivery, dynamic traffic, or fleet PPO is implemented; the result is a time-limited heuristic, not proven optimal. Do not turn individual past routes into an artificial dispatch wave without verifying that they could have been planned together.
 
+### Compare fleet results with a simple assignment baseline
+
+For a reproducible, fully local smoke test (all **handcrafted test fixtures**, not Egyptian operations):
+
+```bash
+python -m src.localization compare-fleet --manifest examples/localization/fleet_fixture/manifest.json --matrix examples/localization/fleet_fixture/matrix.json --vehicles examples/localization/fleet_fixture/vehicles.json --time-limit-seconds 1
+```
+
+This runs the multi-vehicle OR-Tools baseline and a deterministic greedy append heuristic (process earliest known deadlines first; append to the least incremental driving-cost vehicle that can accommodate demand and the service-start window). Both use the same departure, directed matrix, capacity and window assumptions, and verify results independently. The report shows a driving-time comparison only when both methods assigned every stop validly; if either fails, the difference is null. The greedy method is deliberately simple and neither heuristic is guaranteed optimal. If choosing capacity-only, both ignore time windows explicitly. This is one sanity-check case, not a performance conclusion.
+
 ### Business impact scenario (not a realized savings claim)
 
 After evaluating the same routes with two methods, calculate the value of the modeled difference in driving time using an explicitly provided *avoidable* operating cost per driving hour. For example, assign a rate using company figures (not an assumed fuel price):
