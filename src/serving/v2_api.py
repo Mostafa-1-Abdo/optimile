@@ -1,250 +1,541 @@
 """Local V2 inference API with explicit trusted model directory; separate from V1."""
+
 from __future__ import annotations
 import os
 import importlib.util
 from pathlib import Path
 from typing import Any
-from fastapi import FastAPI,HTTPException
-from pydantic import BaseModel,ConfigDict
-from src.localization.schema import RouteManifest,TravelMatrix
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, ConfigDict
+from src.localization.schema import RouteManifest, TravelMatrix
 from src.simulation.predictor import predict_route
 
-app=FastAPI(title='OptiMile V2 Simulation Pilot',description='Local simulation-trained models; not validated on real operations.',version='2.0.0-experimental')
+app = FastAPI(
+    title="OptiMile V2 Simulation Pilot",
+    description="Local simulation-trained models; not validated on real operations.",
+    version="2.0.0-experimental",
+)
+
 
 def artifact_dir():
-    return Path(os.environ.get('OPTIMILE_V2_ARTIFACTS',Path(__file__).resolve().parents[2]/'workspace_v2'/'artifacts'))
+    return Path(
+        os.environ.get(
+            "OPTIMILE_V2_ARTIFACTS",
+            Path(__file__).resolve().parents[2] / "workspace_v2" / "artifacts",
+        )
+    )
 
-@app.get('/health')
+
+@app.get("/health")
 def health():
-    root=artifact_dir();required=['tier1/best_model.joblib','tier2/best_model.joblib','tier3/best_strategy.json']
-    missing=[p for p in required if not (root/p).is_file()]
-    ppo_ready=importlib.util.find_spec('torch') is not None and ((root/'tier3'/'ppo_candidate'/'tier3_ppo_policy.pt').is_file() or (root/'tier3'/'tier3_ppo_policy.pt').is_file())
-    return {'ready':not missing,'missing':missing,'ppo_ready':ppo_ready,'scope':'simulation-trained pilot; presence check, not accuracy verification'}
+    root = artifact_dir()
+    required = [
+        "tier1/best_model.joblib",
+        "tier2/best_model.joblib",
+        "tier3/best_strategy.json",
+    ]
+    missing = [p for p in required if not (root / p).is_file()]
+    ppo_ready = importlib.util.find_spec("torch") is not None and (
+        (root / "tier3" / "ppo_candidate" / "tier3_ppo_policy.pt").is_file()
+        or (root / "tier3" / "tier3_ppo_policy.pt").is_file()
+    )
+    return {
+        "ready": not missing,
+        "missing": missing,
+        "ppo_ready": ppo_ready,
+        "scope": "simulation-trained pilot; presence check, not accuracy verification",
+    }
+
 
 class Request(BaseModel):
-    model_config=ConfigDict(extra='forbid')
-    manifest:dict[str,Any]
-    road_matrix:dict[str,Any]
-    vehicles:list[dict[str,Any]]|None=None
-    enforce_windows:bool=False
-    strategy_override:str|None=None
+    model_config = ConfigDict(extra="forbid")
+    manifest: dict[str, Any]
+    road_matrix: dict[str, Any]
+    vehicles: list[dict[str, Any]] | None = None
+    enforce_windows: bool = False
+    strategy_override: str | None = None
 
-@app.post('/predict')
-def predict(payload:Request):
-    if not health()['ready']:raise HTTPException(status_code=503,detail='V2 trained artifacts are missing from the configured local workspace.')
+
+@app.post("/predict")
+def predict(payload: Request):
+    if not health()["ready"]:
+        raise HTTPException(
+            status_code=503,
+            detail="V2 trained artifacts are missing from the configured local workspace.",
+        )
     try:
-        route=RouteManifest.from_dict(payload.manifest);matrix=TravelMatrix.from_dict(payload.road_matrix)
-        return predict_route(route,matrix,artifact_dir(),vehicles=payload.vehicles,enforce_windows=payload.enforce_windows,strategy_override=payload.strategy_override)
-    except (ValueError,TypeError,KeyError,RuntimeError,FileNotFoundError) as exc:raise HTTPException(status_code=422,detail=str(exc)) from exc
+        route = RouteManifest.from_dict(payload.manifest)
+        matrix = TravelMatrix.from_dict(payload.road_matrix)
+        return predict_route(
+            route,
+            matrix,
+            artifact_dir(),
+            vehicles=payload.vehicles,
+            enforce_windows=payload.enforce_windows,
+            strategy_override=payload.strategy_override,
+        )
+    except (ValueError, TypeError, KeyError, RuntimeError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
 # Local product-style front end: no external map/analytics services.
 import json
 import math
 import csv
 import io
-from datetime import date
 from functools import lru_cache
-from fastapi.responses import FileResponse,Response
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 import numpy as np
 from src.simulation.map_paths import route_lines, road_matrix_for_manifest
-from src.localization.schema import Depot,Stop
+from src.localization.schema import Depot, Stop
 
-WEB=Path(__file__).with_name('v2_web')
-ROOT=Path(__file__).resolve().parents[2]
-COLORS=['#23d5b4','#58a6ff','#ffc46b','#ca8bfa','#fb7185','#8bd450']
+WEB = Path(__file__).with_name("v2_web")
+ROOT = Path(__file__).resolve().parents[2]
+COLORS = ["#23d5b4", "#58a6ff", "#ffc46b", "#ca8bfa", "#fb7185", "#8bd450"]
+
 
 def data_root():
-    return Path(os.environ.get('OPTIMILE_V2_DATA',ROOT/'data_v2'/'raw'))
+    return Path(os.environ.get("OPTIMILE_V2_DATA", ROOT / "data_v2" / "raw"))
+
 
 def read_json(path):
-    return json.loads(path.read_text(encoding='utf-8'))
+    return json.loads(path.read_text(encoding="utf-8"))
+
 
 def dataset_root():
-    return data_root()/'egypt_sim_pilot'
+    return data_root() / "egypt_sim_pilot"
+
 
 def route_index():
-    base=dataset_root()
-    return {item['route_id'] if 'route_id' in item else read_json(base/item['manifest'])['route_id']:item
-            for item in read_json(base/'road_reference_cases.json')}
+    base = dataset_root()
+    return {
+        item["route_id"]
+        if "route_id" in item
+        else read_json(base / item["manifest"])["route_id"]: item
+        for item in read_json(base / "road_reference_cases.json")
+    }
+
 
 def route_case(route_id):
-    base=dataset_root();item=route_index().get(route_id)
-    if item is None:raise HTTPException(404,'Unknown synthetic route.')
-    m=RouteManifest.from_dict(read_json(base/item['manifest']))
-    b=TravelMatrix.from_dict(read_json(base/item['matrix'])).aligned(m.node_ids)
-    ref=TravelMatrix.from_dict(read_json(base/item['reference_matrix'])).aligned(m.node_ids)
-    if m.source_kind!='simulation' or ref.source_kind!='simulation' or b.source_kind!='road_network_estimate':
-        raise ValueError('Invalid synthetic route provenance.')
-    return m,b,ref
+    base = dataset_root()
+    item = route_index().get(route_id)
+    if item is None:
+        raise HTTPException(404, "Unknown synthetic route.")
+    m = RouteManifest.from_dict(read_json(base / item["manifest"]))
+    b = TravelMatrix.from_dict(read_json(base / item["matrix"])).aligned(m.node_ids)
+    ref = TravelMatrix.from_dict(read_json(base / item["reference_matrix"])).aligned(
+        m.node_ids
+    )
+    if (
+        m.source_kind != "simulation"
+        or ref.source_kind != "simulation"
+        or b.source_kind != "road_network_estimate"
+    ):
+        raise ValueError("Invalid synthetic route provenance.")
+    return m, b, ref
 
-@app.get('/api/v2/catalog')
+
+@app.get("/api/v2/catalog")
 def catalog():
     try:
-        routes=[]
-        for route_id,item in route_index().items():
-            m=RouteManifest.from_dict(read_json(dataset_root()/item['manifest']))
-            routes.append({'id':route_id,'split':m.split,'date':m.departure_date,'departure':m.departure_time,
-                           'stops':len(m.stops),'volume_cm3':sum(s.volume_cm3 or 0 for s in m.stops)})
-        return {'metadata':read_json(dataset_root()/'metadata.json'),'routes':routes,'health':health(),'routing_bounds':{'south':30.02,'west':31.20,'north':30.105,'east':31.31}}
-    except FileNotFoundError as exc:raise HTTPException(503,'Extract the V2 local bundle into the repository root.') from exc
+        routes = []
+        for route_id, item in route_index().items():
+            m = RouteManifest.from_dict(read_json(dataset_root() / item["manifest"]))
+            routes.append(
+                {
+                    "id": route_id,
+                    "split": m.split,
+                    "date": m.departure_date,
+                    "departure": m.departure_time,
+                    "stops": len(m.stops),
+                    "volume_cm3": sum(s.volume_cm3 or 0 for s in m.stops),
+                }
+            )
+        return {
+            "metadata": read_json(dataset_root() / "metadata.json"),
+            "routes": routes,
+            "health": health(),
+            "routing_bounds": {
+                "south": 30.02,
+                "west": 31.20,
+                "north": 30.105,
+                "east": 31.31,
+            },
+        }
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            503, "Extract the V2 local bundle into the repository root."
+        ) from exc
 
-@app.get('/api/v2/dispatch/catalog')
+
+@app.get("/api/v2/dispatch/catalog")
 def dispatch_catalog():
-    data=catalog()
-    return {'routes':data['routes'],'routing_bounds':data['routing_bounds'],'health':{'ready':data['health']['ready'],'missing':data['health']['missing']}}
+    data = catalog()
+    return {
+        "routes": data["routes"],
+        "routing_bounds": data["routing_bounds"],
+        "health": {
+            "ready": data["health"]["ready"],
+            "missing": data["health"]["missing"],
+        },
+    }
 
-@app.get('/api/v2/metrics')
+
+@app.get("/api/v2/metrics")
 def metrics():
     try:
-        root=artifact_dir()
-        report={t:read_json(root/t/'benchmark.json') for t in ('tier1','tier2','tier3')}
-        p=root.parent/'reports'/'speed_plausibility.json'
-        if p.is_file():report['speed_plausibility']=read_json(p)
+        root = artifact_dir()
+        report = {
+            t: read_json(root / t / "benchmark.json")
+            for t in ("tier1", "tier2", "tier3")
+        }
+        p = root.parent / "reports" / "speed_plausibility.json"
+        if p.is_file():
+            report["speed_plausibility"] = read_json(p)
         return report
-    except FileNotFoundError as exc:raise HTTPException(503,'V2 experiment reports are missing.') from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(503, "V2 experiment reports are missing.") from exc
+
 
 class PlanOptions(BaseModel):
-    model_config=ConfigDict(extra='forbid')
-    strategy_override:str|None=None
-    enforce_windows:bool=False
-    vehicle_count:int=Field(default=1,ge=1,le=6)
-    capacity_cm3:float|None=Field(default=None,gt=0,le=100_000_000)
-    vehicle_capacities_cm3:list[float]|None=Field(default=None,max_length=6)
+    model_config = ConfigDict(extra="forbid")
+    strategy_override: str | None = None
+    enforce_windows: bool = False
+    vehicle_count: int = Field(default=1, ge=1, le=6)
+    capacity_cm3: float | None = Field(default=None, gt=0, le=100_000_000)
+    vehicle_capacities_cm3: list[float] | None = Field(default=None, max_length=6)
+
 
 class PlanRequest(PlanOptions):
-    route_id:str=Field(max_length=100)
+    route_id: str = Field(max_length=100)
+
 
 @lru_cache(maxsize=2)
-def _graph(path,mtime):
-    with np.load(path,allow_pickle=False) as f:return {k:f[k] for k in ('coords','rows','cols','base_seconds')}
+def _graph(path, mtime):
+    with np.load(path, allow_pickle=False) as f:
+        return {k: f[k] for k in ("coords", "rows", "cols", "base_seconds")}
 
-def execute_plan(payload,manifest,base,reference=None):
-    total_volume=sum(s.volume_cm3 or 0 for s in manifest.stops)
-    automatic=math.ceil(max(1,total_volume/payload.vehicle_count*1.35,max(s.volume_cm3 or 0 for s in manifest.stops)))
-    caps=payload.vehicle_capacities_cm3
+
+def execute_plan(payload, manifest, base, reference=None):
+    total_volume = sum(s.volume_cm3 or 0 for s in manifest.stops)
+    automatic = math.ceil(
+        max(
+            1,
+            total_volume / payload.vehicle_count * 1.35,
+            max(s.volume_cm3 or 0 for s in manifest.stops),
+        )
+    )
+    caps = payload.vehicle_capacities_cm3
     if caps is not None:
-        if payload.capacity_cm3 is not None:raise ValueError('Choose uniform or individual capacity, not both.')
-        if len(caps)!=payload.vehicle_count or any(not math.isfinite(x) or x<=0 or x>100_000_000 for x in caps):raise ValueError('Provide one finite positive capacity per vehicle.')
-    else:caps=[payload.capacity_cm3 or automatic]*payload.vehicle_count
-    use_fleet=payload.vehicle_count>1 or payload.capacity_cm3 is not None or payload.vehicle_capacities_cm3 is not None
-    vehicles=[{'vehicle_id':f'Vehicle {i+1}','capacity_cm3':caps[i]} for i in range(payload.vehicle_count)] if use_fleet else None
-    result=predict_route(manifest,base,artifact_dir(),vehicles=vehicles,enforce_windows=payload.enforce_windows,strategy_override=payload.strategy_override)
-    p=result['plan'];sequences=[]
-    if p['status']=='feasible':
+        if payload.capacity_cm3 is not None:
+            raise ValueError("Choose uniform or individual capacity, not both.")
+        if len(caps) != payload.vehicle_count or any(
+            not math.isfinite(x) or x <= 0 or x > 100_000_000 for x in caps
+        ):
+            raise ValueError("Provide one finite positive capacity per vehicle.")
+    else:
+        caps = [payload.capacity_cm3 or automatic] * payload.vehicle_count
+    use_fleet = (
+        payload.vehicle_count > 1
+        or payload.capacity_cm3 is not None
+        or payload.vehicle_capacities_cm3 is not None
+    )
+    vehicles = (
+        [
+            {"vehicle_id": f"Vehicle {i + 1}", "capacity_cm3": caps[i]}
+            for i in range(payload.vehicle_count)
+        ]
+        if use_fleet
+        else None
+    )
+    result = predict_route(
+        manifest,
+        base,
+        artifact_dir(),
+        vehicles=vehicles,
+        enforce_windows=payload.enforce_windows,
+        strategy_override=payload.strategy_override,
+    )
+    p = result["plan"]
+    sequences = []
+    if p["status"] == "feasible":
         if vehicles:
-            sequences=[(r['vehicle_id'],r['sequence'],COLORS[i]) for i,r in enumerate(p['vehicle_routes']) if r['used']]
-        else:sequences=[('Vehicle 1',p['sequence'],COLORS[0])]
-    index={key:i for i,key in enumerate(manifest.node_ids)}
-    def recost(order):return sum(float(reference.values[index[a],index[b]]) for a,b in zip(order,order[1:]))
-    result['simulated_reference_drive_seconds']=sum(recost(s) for _,s,_ in sequences) if sequences and reference is not None else None
-    result['synthetic_driver_drive_seconds']=recost(manifest.driver_order) if sequences and payload.vehicle_count==1 and manifest.driver_order and reference is not None else None
-    result['routes']=[{'vehicle':label,'sequence':order,'color':color} for label,order,color in sequences]
-    assignment={node:{'vehicle':label,'order':i,'color':color} for label,seq,color in sequences for i,node in enumerate(seq[1:],1)}
-    result['stops']=[{'id':manifest.depot.node_id,'lat':manifest.depot.lat,'lng':manifest.depot.lng,'depot':True},
-        *[{'id':s.stop_id,'lat':s.lat,'lng':s.lng,'packages':s.packages,'volume_cm3':s.volume_cm3,'has_time_window':s.has_time_window,
-           'tw_start_h':s.tw_start_h,'tw_end_h':s.tw_end_h,'service_seconds':result['predicted_service_seconds'][s.stop_id],**assignment.get(s.stop_id,{})} for s in manifest.stops]]
-    graph_path=data_root()/'cairo_osm_road_graph_odbl.npz'
+            sequences = [
+                (r["vehicle_id"], r["sequence"], COLORS[i])
+                for i, r in enumerate(p["vehicle_routes"])
+                if r["used"]
+            ]
+        else:
+            sequences = [("Vehicle 1", p["sequence"], COLORS[0])]
+    index = {key: i for i, key in enumerate(manifest.node_ids)}
+
+    def recost(order):
+        return sum(
+            float(reference.values[index[a], index[b]])
+            for a, b in zip(order, order[1:])
+        )
+
+    result["simulated_reference_drive_seconds"] = (
+        sum(recost(s) for _, s, _ in sequences)
+        if sequences and reference is not None
+        else None
+    )
+    result["synthetic_driver_drive_seconds"] = (
+        recost(manifest.driver_order)
+        if sequences
+        and payload.vehicle_count == 1
+        and manifest.driver_order
+        and reference is not None
+        else None
+    )
+    result["routes"] = [
+        {"vehicle": label, "sequence": order, "color": color}
+        for label, order, color in sequences
+    ]
+    assignment = {
+        node: {"vehicle": label, "order": i, "color": color}
+        for label, seq, color in sequences
+        for i, node in enumerate(seq[1:], 1)
+    }
+    result["stops"] = [
+        {
+            "id": manifest.depot.node_id,
+            "lat": manifest.depot.lat,
+            "lng": manifest.depot.lng,
+            "depot": True,
+        },
+        *[
+            {
+                "id": s.stop_id,
+                "lat": s.lat,
+                "lng": s.lng,
+                "packages": s.packages,
+                "volume_cm3": s.volume_cm3,
+                "has_time_window": s.has_time_window,
+                "tw_start_h": s.tw_start_h,
+                "tw_end_h": s.tw_end_h,
+                "service_seconds": result["predicted_service_seconds"][s.stop_id],
+                **assignment.get(s.stop_id, {}),
+            }
+            for s in manifest.stops
+        ],
+    ]
+    graph_path = data_root() / "cairo_osm_road_graph_odbl.npz"
     if graph_path.is_file():
         # The bundled wide basemap provides background cartography; avoid
         # repeatedly transferring tens of thousands of redundant road segments.
-        labelled=(data_root()/'cairo_basemap.json.gz').is_file()
-        include_baseline=bool(manifest.driver_order and payload.vehicle_count==1 and reference is not None)
-        geometry_sequences=sequences+([('Simulated driver',manifest.driver_order,'#8b9db6')] if include_baseline else [])
-        result['map']=route_lines(_graph(str(graph_path),graph_path.stat().st_mtime_ns),manifest,geometry_sequences,max_background_edges=5000 if labelled else 16000)
-        result['map']['scope']='Static OSM road geometry; no live navigation.'
+        labelled = (data_root() / "cairo_basemap.json.gz").is_file()
+        include_baseline = bool(
+            manifest.driver_order
+            and payload.vehicle_count == 1
+            and reference is not None
+        )
+        geometry_sequences = sequences + (
+            [("Simulated driver", manifest.driver_order, "#8b9db6")]
+            if include_baseline
+            else []
+        )
+        result["map"] = route_lines(
+            _graph(str(graph_path), graph_path.stat().st_mtime_ns),
+            manifest,
+            geometry_sequences,
+            max_background_edges=5000 if labelled else 16000,
+        )
+        result["map"]["scope"] = "Static OSM road geometry; no live navigation."
         if include_baseline:
-            result['map']['baseline']=next((path for path in result['map']['paths'] if path['vehicle']=='Simulated driver'),None)
-            result['map']['paths']=[path for path in result['map']['paths'] if path['vehicle']!='Simulated driver']
-    else:result['map']=None
-    result['input_kind']=manifest.source_kind
-    result['departure_date']=manifest.departure_date
-    result['departure_time']=manifest.departure_time
-    result['departure_timezone']=manifest.departure_timezone
-    result.pop('predicted_matrix',None)
+            result["map"]["baseline"] = next(
+                (
+                    path
+                    for path in result["map"]["paths"]
+                    if path["vehicle"] == "Simulated driver"
+                ),
+                None,
+            )
+            result["map"]["paths"] = [
+                path
+                for path in result["map"]["paths"]
+                if path["vehicle"] != "Simulated driver"
+            ]
+    else:
+        result["map"] = None
+    result["input_kind"] = manifest.source_kind
+    result["departure_date"] = manifest.departure_date
+    result["departure_time"] = manifest.departure_time
+    result["departure_timezone"] = manifest.departure_timezone
+    result.pop("predicted_matrix", None)
     return result
 
-_RESEARCH_FIELDS={'tier1_model','tier2_model','tier3_method','predicted_service_seconds','matrix_source_name','matrix_source_kind'}
+
+_RESEARCH_FIELDS = {
+    "tier1_model",
+    "tier2_model",
+    "tier3_method",
+    "predicted_service_seconds",
+    "matrix_source_name",
+    "matrix_source_kind",
+}
+
 
 def public_dispatch(value):
-    if isinstance(value,dict):return {k:public_dispatch(v) for k,v in value.items() if k not in _RESEARCH_FIELDS}
-    if isinstance(value,list):return [public_dispatch(x) for x in value]
+    if isinstance(value, dict):
+        return {
+            k: public_dispatch(v) for k, v in value.items() if k not in _RESEARCH_FIELDS
+        }
+    if isinstance(value, list):
+        return [public_dispatch(x) for x in value]
     return value
 
-@app.post('/api/v2/plan')
-def plan(payload:PlanRequest):
-    if not health()['ready']:raise HTTPException(503,'Trained V2 artifacts are missing.')
+
+@app.post("/api/v2/plan")
+def plan(payload: PlanRequest):
+    if not health()["ready"]:
+        raise HTTPException(503, "Trained V2 artifacts are missing.")
     try:
-        manifest,base,reference=route_case(payload.route_id)
-        return public_dispatch(execute_plan(payload,manifest,base,reference))
-    except (ValueError,TypeError,KeyError,RuntimeError,FileNotFoundError) as exc:raise HTTPException(422,str(exc)) from exc
+        manifest, base, reference = route_case(payload.route_id)
+        return public_dispatch(execute_plan(payload, manifest, base, reference))
+    except (ValueError, TypeError, KeyError, RuntimeError, FileNotFoundError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
 
 class CustomPlanRequest(PlanOptions):
-    stops_csv:str=Field(min_length=10,max_length=100000)
-    depot_lat:float=Field(ge=-90,le=90)
-    depot_lng:float=Field(ge=-180,le=180)
-    departure_date:str=Field(max_length=10)
-    departure_time:str=Field(max_length=8)
+    stops_csv: str = Field(min_length=10, max_length=100000)
+    depot_lat: float = Field(ge=-90, le=90)
+    depot_lng: float = Field(ge=-180, le=180)
+    departure_date: str = Field(max_length=10)
+    departure_time: str = Field(max_length=8)
 
-CSV_FIELDS=('stop_id','lat','lng','packages','volume_cm3','max_pkg_volume_cm3','tw_start_h','tw_end_h')
+
+CSV_FIELDS = (
+    "stop_id",
+    "lat",
+    "lng",
+    "packages",
+    "volume_cm3",
+    "max_pkg_volume_cm3",
+    "tw_start_h",
+    "tw_end_h",
+)
+
 
 def custom_manifest(payload):
-    rows=csv.DictReader(io.StringIO(payload.stops_csv.lstrip('\ufeff')))
-    if not rows.fieldnames or not set(CSV_FIELDS[:6]).issubset(rows.fieldnames):raise ValueError('CSV requires: '+', '.join(CSV_FIELDS[:6]))
-    if len(rows.fieldnames)!=len(set(rows.fieldnames)) or set(rows.fieldnames)-set(CSV_FIELDS):raise ValueError('Unexpected or duplicate CSV columns; use the supplied template.')
-    graph_path=data_root()/'cairo_osm_road_graph_odbl.npz'
-    graph=_graph(str(graph_path),graph_path.stat().st_mtime_ns)
-    low=graph['coords'].min(0);stops=[]
-    for i,row in enumerate(rows,1):
-        if i>100:raise ValueError('Local custom planning supports at most 100 stops.')
-        if None in row:raise ValueError(f'Unexpected extra value on CSV row {i+1}.')
+    rows = csv.DictReader(io.StringIO(payload.stops_csv.lstrip("\ufeff")))
+    if not rows.fieldnames or not set(CSV_FIELDS[:6]).issubset(rows.fieldnames):
+        raise ValueError("CSV requires: " + ", ".join(CSV_FIELDS[:6]))
+    if len(rows.fieldnames) != len(set(rows.fieldnames)) or set(rows.fieldnames) - set(
+        CSV_FIELDS
+    ):
+        raise ValueError(
+            "Unexpected or duplicate CSV columns; use the supplied template."
+        )
+    graph_path = data_root() / "cairo_osm_road_graph_odbl.npz"
+    graph = _graph(str(graph_path), graph_path.stat().st_mtime_ns)
+    low = graph["coords"].min(0)
+    stops = []
+    for i, row in enumerate(rows, 1):
+        if i > 100:
+            raise ValueError("Local custom planning supports at most 100 stops.")
+        if None in row:
+            raise ValueError(f"Unexpected extra value on CSV row {i + 1}.")
         try:
-            lat,lng=float(row['lat']),float(row['lng'])
-            start=(row.get('tw_start_h') or '').strip();end=(row.get('tw_end_h') or '').strip()
-            if bool(start)!=bool(end):raise ValueError('Both time-window bounds are required.')
-            zone=f'GRID_{int((lat-low[0])/.01):02d}_{int((lng-low[1])/.01):02d}'
-            stops.append(Stop(row['stop_id'],lat,lng,float(row['packages']),float(row['volume_cm3']),float(row['max_pkg_volume_cm3']),zone,bool(start),float(start) if start else None,float(end) if end else None))
-        except (ValueError,TypeError,OverflowError) as exc:raise ValueError(f'CSV row {i+1}: {exc}') from exc
-    manifest=RouteManifest('CUSTOM_LOCAL',Depot('CUSTOM',payload.depot_lat,payload.depot_lng,'Cairo','DEPOT'),tuple(stops),'other','User-supplied local scenario; no outcome labels',departure_date=payload.departure_date,departure_time=payload.departure_time,departure_timezone='Africa/Cairo')
-    base=road_matrix_for_manifest(graph,manifest)
-    return manifest,base
+            lat, lng = float(row["lat"]), float(row["lng"])
+            start = (row.get("tw_start_h") or "").strip()
+            end = (row.get("tw_end_h") or "").strip()
+            if bool(start) != bool(end):
+                raise ValueError("Both time-window bounds are required.")
+            zone = f"GRID_{int((lat - low[0]) / 0.01):02d}_{int((lng - low[1]) / 0.01):02d}"
+            stops.append(
+                Stop(
+                    row["stop_id"],
+                    lat,
+                    lng,
+                    float(row["packages"]),
+                    float(row["volume_cm3"]),
+                    float(row["max_pkg_volume_cm3"]),
+                    zone,
+                    bool(start),
+                    float(start) if start else None,
+                    float(end) if end else None,
+                )
+            )
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise ValueError(f"CSV row {i + 1}: {exc}") from exc
+    manifest = RouteManifest(
+        "CUSTOM_LOCAL",
+        Depot("CUSTOM", payload.depot_lat, payload.depot_lng, "Cairo", "DEPOT"),
+        tuple(stops),
+        "other",
+        "User-supplied local scenario; no outcome labels",
+        departure_date=payload.departure_date,
+        departure_time=payload.departure_time,
+        departure_timezone="Africa/Cairo",
+    )
+    base = road_matrix_for_manifest(graph, manifest)
+    return manifest, base
 
-@app.post('/api/v2/custom-plan')
-def custom_plan(payload:CustomPlanRequest):
-    if not health()['ready']:raise HTTPException(503,'Trained V2 artifacts are missing.')
+
+@app.post("/api/v2/custom-plan")
+def custom_plan(payload: CustomPlanRequest):
+    if not health()["ready"]:
+        raise HTTPException(503, "Trained V2 artifacts are missing.")
     try:
-        manifest,base=custom_manifest(payload)
-        return public_dispatch(execute_plan(payload,manifest,base))
-    except (ValueError,TypeError,KeyError,RuntimeError,FileNotFoundError) as exc:raise HTTPException(422,str(exc)) from exc
+        manifest, base = custom_manifest(payload)
+        return public_dispatch(execute_plan(payload, manifest, base))
+    except (ValueError, TypeError, KeyError, RuntimeError, FileNotFoundError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
-@app.get('/api/v2/template')
+
+@app.get("/api/v2/template")
 def csv_template():
     try:
-        sample=next(iter(route_index()))
-        manifest,_,_=route_case(sample)
-        buf=io.StringIO();writer=csv.DictWriter(buf,fieldnames=CSV_FIELDS);writer.writeheader()
+        sample = next(iter(route_index()))
+        manifest, _, _ = route_case(sample)
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS)
+        writer.writeheader()
         for stop in manifest.stops:
-            writer.writerow({key:getattr(stop,key) for key in CSV_FIELDS})
-        return Response(buf.getvalue(),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="optimile_cairo_sample_stops.csv"','X-Depot-Lat':str(manifest.depot.lat),'X-Depot-Lng':str(manifest.depot.lng),'X-Departure-Date':manifest.departure_date,'X-Departure-Time':manifest.departure_time})
-    except (FileNotFoundError,StopIteration) as exc:raise HTTPException(503,'Local sample dataset missing.') from exc
+            writer.writerow({key: getattr(stop, key) for key in CSV_FIELDS})
+        return Response(
+            buf.getvalue(),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="optimile_cairo_sample_stops.csv"',
+                "X-Depot-Lat": str(manifest.depot.lat),
+                "X-Depot-Lng": str(manifest.depot.lng),
+                "X-Departure-Date": manifest.departure_date,
+                "X-Departure-Time": manifest.departure_time,
+            },
+        )
+    except (FileNotFoundError, StopIteration) as exc:
+        raise HTTPException(503, "Local sample dataset missing.") from exc
 
-@app.get('/api/v2/basemap')
+
+@app.get("/api/v2/basemap")
 def offline_basemap():
-    path=data_root()/'cairo_basemap.json.gz'
-    if not path.is_file():raise HTTPException(404,'Optional offline named basemap is unavailable.')
-    return FileResponse(path,media_type='application/json',headers={'Content-Encoding':'gzip','Cache-Control':'public, max-age=86400'})
+    path = data_root() / "cairo_basemap.json.gz"
+    if not path.is_file():
+        raise HTTPException(404, "Optional offline named basemap is unavailable.")
+    return FileResponse(
+        path,
+        media_type="application/json",
+        headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=86400"},
+    )
 
-@app.get('/brand/logo.gif')
+
+@app.get("/brand/logo.gif")
 def brand_logo():
-    return FileResponse(ROOT/'assets'/'logo.gif',media_type='image/gif')
+    return FileResponse(ROOT / "assets" / "logo.gif", media_type="image/gif")
 
-@app.get('/research')
+
+@app.get("/research")
 def research_home():
-    return FileResponse(WEB/'research.html')
+    return FileResponse(WEB / "research.html")
 
-@app.get('/')
+
+@app.get("/")
 def home():
-    return FileResponse(WEB/'index.html')
+    return FileResponse(WEB / "index.html")
 
-app.mount('/static/v2',StaticFiles(directory=WEB,check_dir=False),name='v2-web')
+
+app.mount("/static/v2", StaticFiles(directory=WEB, check_dir=False), name="v2-web")

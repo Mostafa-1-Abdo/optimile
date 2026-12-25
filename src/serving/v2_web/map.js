@@ -1,189 +1,536 @@
 /* OptiMile map adapter. Leaflet is vendored locally; only optional map tiles
    request the external OSM service. No delivery records are transmitted. */
 "use strict";
-window.DispatchMap=(()=>{
-  let map,tiles,roads,baseLayers,baseLabels,baseMapData,baseRenderer,routeLayers,baseline,markers,activeData,activeMode="offline",tileFailures=0,selectedVehicle="",compare=false,bounds=null,draftLayer,draftMode=false,draftClick=null,draftMove=null,draftBounds=null,lastMapWidth=0,resizeTimer=null;
-  const q=id=>document.getElementById(id);
-  const node=(tag,cls,label)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(label!==undefined)n.textContent=label;return n;};
-  const asLatLng=path=>path.map(([lng,lat])=>[lat,lng]);
-  const colorFor=p=>p.color||"#64748b";
-  const status=text=>q("map-status").textContent=text;
-  function setup(){
-    if(map)return;
-    map=L.map("map",{preferCanvas:true,zoomControl:true,scrollWheelZoom:true,zoomSnap:.25,zoomDelta:.75,minZoom:9,maxZoom:19}).setView([30.064,31.253],12.75);
-    L.control.scale({imperial:false,position:"bottomleft"}).addTo(map);
-    map.createPane("localBasemap");map.getPane("localBasemap").style.zIndex="260";map.getPane("localBasemap").style.pointerEvents="none";
-    map.createPane("localLabels");map.getPane("localLabels").style.zIndex="390";map.getPane("localLabels").style.pointerEvents="none";
-    baseRenderer=L.canvas({pane:"localBasemap",padding:.35});
-    roads=L.featureGroup().addTo(map);baseLayers=L.featureGroup().addTo(map);baseLabels=L.featureGroup().addTo(map);
-    routeLayers=L.featureGroup().addTo(map);
-    baseline=L.featureGroup().addTo(map);
-    markers=L.featureGroup().addTo(map);draftLayer=L.featureGroup().addTo(map);map.on("click",e=>{if(draftMode&&draftClick)draftClick(e.latlng.lat,e.latlng.lng);});
+window.DispatchMap = (() => {
+  let map,
+    tiles,
+    roads,
+    baseLayers,
+    baseLabels,
+    baseMapData,
+    baseRenderer,
+    routeLayers,
+    baseline,
+    markers,
+    activeData,
+    activeMode = "offline",
+    tileFailures = 0,
+    selectedVehicle = "",
+    compare = false,
+    bounds = null,
+    draftLayer,
+    draftMode = false,
+    draftClick = null,
+    draftMove = null,
+    draftBounds = null,
+    lastMapWidth = 0,
+    resizeTimer = null;
+  const q = (id) => document.getElementById(id);
+  const node = (tag, cls, label) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (label !== undefined) n.textContent = label;
+    return n;
+  };
+  const asLatLng = (path) => path.map(([lng, lat]) => [lat, lng]);
+  const colorFor = (p) => p.color || "#64748b";
+  const status = (text) => (q("map-status").textContent = text);
+  function setup() {
+    if (map) return;
+    map = L.map("map", {
+      preferCanvas: true,
+      zoomControl: true,
+      scrollWheelZoom: true,
+      zoomSnap: 0.25,
+      zoomDelta: 0.75,
+      minZoom: 9,
+      maxZoom: 19,
+    }).setView([30.064, 31.253], 12.75);
+    L.control.scale({ imperial: false, position: "bottomleft" }).addTo(map);
+    map.createPane("localBasemap");
+    map.getPane("localBasemap").style.zIndex = "260";
+    map.getPane("localBasemap").style.pointerEvents = "none";
+    map.createPane("localLabels");
+    map.getPane("localLabels").style.zIndex = "390";
+    map.getPane("localLabels").style.pointerEvents = "none";
+    baseRenderer = L.canvas({ pane: "localBasemap", padding: 0.35 });
+    roads = L.featureGroup().addTo(map);
+    baseLayers = L.featureGroup().addTo(map);
+    baseLabels = L.featureGroup().addTo(map);
+    routeLayers = L.featureGroup().addTo(map);
+    baseline = L.featureGroup().addTo(map);
+    markers = L.featureGroup().addTo(map);
+    draftLayer = L.featureGroup().addTo(map);
+    map.on("click", (e) => {
+      if (draftMode && draftClick) draftClick(e.latlng.lat, e.latlng.lng);
+    });
     // Correct OSM attribution; keep it visible even in offline mode.
-    map.attributionControl.setPrefix('Leaflet');
-    map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>');
-    tiles=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:"strict-origin-when-cross-origin"});
-    tiles.on("tileload",()=>{
-      if(activeMode!=="street")return;
-      tileFailures=0;
+    map.attributionControl.setPrefix("Leaflet");
+    map.attributionControl.addAttribution(
+      '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
+    );
+    tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      updateWhenIdle: true,
+      keepBuffer: 1,
+      referrerPolicy: "strict-origin-when-cross-origin",
+    });
+    tiles.on("tileload", () => {
+      if (activeMode !== "street") return;
+      tileFailures = 0;
       removeLocal();
       status("Street basemap · OpenStreetMap");
     });
-    tiles.on("tileerror",()=>{
-      if(activeMode!=="street")return;
+    tiles.on("tileerror", () => {
+      if (activeMode !== "street") return;
       tileFailures++;
-      if(tileFailures>=3){setMode("offline",true);status("Online tiles unavailable · showing local road network");}
+      if (tileFailures >= 3) {
+        setMode("offline", true);
+        status("Online tiles unavailable · showing local road network");
+      }
     });
-    q("street-map").onclick=()=>setMode("street");
-    q("offline-map").onclick=()=>setMode("offline");
-    q("fit").onclick=fit;
-    map.on("zoomend moveend",drawLabels);
-    fetch("/api/v2/basemap").then(r=>{if(!r.ok)throw Error("Offline names unavailable");return r.json();}).then(data=>{baseMapData=data;drawBase();if(activeMode==="offline"){showLocal();status("Named Cairo street map · offline");}}).catch(()=>{});
+    q("street-map").onclick = () => setMode("street");
+    q("offline-map").onclick = () => setMode("offline");
+    q("fit").onclick = fit;
+    map.on("zoomend moveend", drawLabels);
+    fetch("/api/v2/basemap")
+      .then((r) => {
+        if (!r.ok) throw Error("Offline names unavailable");
+        return r.json();
+      })
+      .then((data) => {
+        baseMapData = data;
+        drawBase();
+        if (activeMode === "offline") {
+          showLocal();
+          status("Named Cairo street map · offline");
+        }
+      })
+      .catch(() => {});
 
-    new ResizeObserver(()=>{const width=q("map").offsetWidth;if(!map||!width)return;const substantiallyChanged=lastMapWidth>0&&Math.abs(width-lastMapWidth)/lastMapWidth>.15;lastMapWidth=width;map.invalidateSize({pan:true,animate:false});if(substantiallyChanged&&bounds&&!draftMode){clearTimeout(resizeTimer);resizeTimer=setTimeout(fit,100);}}).observe(q("map"));
+    new ResizeObserver(() => {
+      const width = q("map").offsetWidth;
+      if (!map || !width) return;
+      const substantiallyChanged =
+        lastMapWidth > 0 && Math.abs(width - lastMapWidth) / lastMapWidth > 0.15;
+      lastMapWidth = width;
+      map.invalidateSize({ pan: true, animate: false });
+      if (substantiallyChanged && bounds && !draftMode) {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(fit, 100);
+      }
+    }).observe(q("map"));
   }
-  function setMode(mode,failed=false){
-    setup();activeMode=mode;
-    q("street-map").setAttribute("aria-pressed",String(mode==="street"));
-    q("offline-map").setAttribute("aria-pressed",String(mode==="offline"));
-    q("map-wrap").dataset.mode=mode;
-    if(mode==="street"){
-      tileFailures=0;
+  function setMode(mode, failed = false) {
+    setup();
+    activeMode = mode;
+    q("street-map").setAttribute("aria-pressed", String(mode === "street"));
+    q("offline-map").setAttribute("aria-pressed", String(mode === "offline"));
+    q("map-wrap").dataset.mode = mode;
+    if (mode === "street") {
+      tileFailures = 0;
       showLocal();
       status("Loading street tiles · online");
-      if(!map.hasLayer(tiles))tiles.addTo(map);
-    }else{
-      if(map.hasLayer(tiles))map.removeLayer(tiles);
+      if (!map.hasLayer(tiles)) tiles.addTo(map);
+    } else {
+      if (map.hasLayer(tiles)) map.removeLayer(tiles);
       showLocal();
-      if(!failed)status(baseMapData?"Named Cairo street map · offline":activeData?.input_kind==="simulation"?"Local Cairo road network · offline":"Private local map · no external tiles");
+      if (!failed)
+        status(
+          baseMapData
+            ? "Named Cairo street map · offline"
+            : activeData?.input_kind === "simulation"
+              ? "Local Cairo road network · offline"
+              : "Private local map · no external tiles",
+        );
     }
   }
-  function removeLocal(){for(const layer of [roads,baseLayers,baseLabels])if(map.hasLayer(layer))map.removeLayer(layer);}
-  function showLocal(){
-    if(baseMapData){
-      if(map.hasLayer(roads))map.removeLayer(roads);
-      if(!map.hasLayer(baseLayers))baseLayers.addTo(map);
-      if(!map.hasLayer(baseLabels))baseLabels.addTo(map);
-      drawLabels();
-    }else if(!map.hasLayer(roads))roads.addTo(map);
+  function removeLocal() {
+    for (const layer of [roads, baseLayers, baseLabels])
+      if (map.hasLayer(layer)) map.removeLayer(layer);
   }
-  function drawBase(){
-    if(!baseMapData)return;
+  function showLocal() {
+    if (baseMapData) {
+      if (map.hasLayer(roads)) map.removeLayer(roads);
+      if (!map.hasLayer(baseLayers)) baseLayers.addTo(map);
+      if (!map.hasLayer(baseLabels)) baseLabels.addTo(map);
+      drawLabels();
+    } else if (!map.hasLayer(roads)) roads.addTo(map);
+  }
+  function drawBase() {
+    if (!baseMapData) return;
     baseLayers.clearLayers();
-    const dark=document.documentElement.dataset.theme==="dark",common={renderer:baseRenderer,interactive:false};
-    for(const area of baseMapData.areas||[])L.polygon(area.path,{...common,stroke:false,fillColor:area.kind==="water"?(dark?"#25485f":"#b3d9e9"):(dark?"#294842":"#cde6c9"),fillOpacity:.85}).addTo(baseLayers);
-    if(baseMapData.waterways?.length)L.polyline(baseMapData.waterways,{...common,color:dark?"#40758d":"#93cadd",weight:2.8,opacity:.85}).addTo(baseLayers);
+    const dark = document.documentElement.dataset.theme === "dark",
+      common = { renderer: baseRenderer, interactive: false };
+    for (const area of baseMapData.areas || [])
+      L.polygon(area.path, {
+        ...common,
+        stroke: false,
+        fillColor:
+          area.kind === "water" ? (dark ? "#25485f" : "#b3d9e9") : dark ? "#294842" : "#cde6c9",
+        fillOpacity: 0.85,
+      }).addTo(baseLayers);
+    if (baseMapData.waterways?.length)
+      L.polyline(baseMapData.waterways, {
+        ...common,
+        color: dark ? "#40758d" : "#93cadd",
+        weight: 2.8,
+        opacity: 0.85,
+      }).addTo(baseLayers);
     // Draw minor roads first, then major arteries, with a soft road casing.
-    const colors=dark?["#c89e6c","#af9368","#9a9e9c","#7891a5","#506b80","#41566a"]:["#e4b76c","#e7ce94","#e9dcb9","#fafafa","#fdfefe","#f8fbfd"];
-    const outlines=dark?["#354659","#354659","#354659","#354659","#30485d","#2b4357"]:["#c2b6a2","#c7c1ae","#c9c8bc","#aabecb","#bdcbd5","#c8d5de"];
-    const weights=[4.2,3.7,3.1,2.3,1.45,.9];
-    for(let kind=5;kind>=0;kind--){
-      const paths=baseMapData.roads[String(kind)]||[];
-      if(!paths.length)continue;
-      L.polyline(paths,{...common,color:outlines[kind],weight:weights[kind]+.8,opacity:dark?.9:.68,lineCap:"round"}).addTo(baseLayers);
-      L.polyline(paths,{...common,color:colors[kind],weight:weights[kind],opacity:.95,lineCap:"round"}).addTo(baseLayers);
+    const colors = dark
+      ? ["#c89e6c", "#af9368", "#9a9e9c", "#7891a5", "#506b80", "#41566a"]
+      : ["#e4b76c", "#e7ce94", "#e9dcb9", "#fafafa", "#fdfefe", "#f8fbfd"];
+    const outlines = dark
+      ? ["#354659", "#354659", "#354659", "#354659", "#30485d", "#2b4357"]
+      : ["#c2b6a2", "#c7c1ae", "#c9c8bc", "#aabecb", "#bdcbd5", "#c8d5de"];
+    const weights = [4.2, 3.7, 3.1, 2.3, 1.45, 0.9];
+    for (let kind = 5; kind >= 0; kind--) {
+      const paths = baseMapData.roads[String(kind)] || [];
+      if (!paths.length) continue;
+      L.polyline(paths, {
+        ...common,
+        color: outlines[kind],
+        weight: weights[kind] + 0.8,
+        opacity: dark ? 0.9 : 0.68,
+        lineCap: "round",
+      }).addTo(baseLayers);
+      L.polyline(paths, {
+        ...common,
+        color: colors[kind],
+        weight: weights[kind],
+        opacity: 0.95,
+        lineCap: "round",
+      }).addTo(baseLayers);
     }
     drawLabels();
   }
-  function drawLabels(){
-    if(!map||!baseMapData||!map.hasLayer(baseLabels))return;
+  function drawLabels() {
+    if (!map || !baseMapData || !map.hasLayer(baseLabels)) return;
     baseLabels.clearLayers();
-    const zoom=map.getZoom(),visible=map.getBounds().pad(.02),occupied=new Set(),seen=new Set();let count=0;
-    for(const item of baseMapData.labels){
-      if(zoom+.2<item.zoom||!visible.contains(item.coordinates))continue;
-      const pixel=map.latLngToContainerPoint(item.coordinates),key=Math.floor(pixel.x/145)+":"+Math.floor(pixel.y/36);
-      if(occupied.has(key)||seen.has(item.name))continue;
-      occupied.add(key);seen.add(item.name);
-      const tag=node("div","local-map-label "+item.kind,item.name);tag.dir="auto";
-      const icon=L.divIcon({html:tag,className:"local-label-icon",iconSize:[140,30],iconAnchor:[70,15]});
-      L.marker(item.coordinates,{icon,pane:"localLabels",interactive:false,keyboard:false}).addTo(baseLabels);
-      if(++count>=85)break;
+    const zoom = map.getZoom(),
+      visible = map.getBounds().pad(0.02),
+      occupied = new Set(),
+      seen = new Set();
+    let count = 0;
+    for (const item of baseMapData.labels) {
+      if (zoom + 0.2 < item.zoom || !visible.contains(item.coordinates)) continue;
+      const pixel = map.latLngToContainerPoint(item.coordinates),
+        key = Math.floor(pixel.x / 145) + ":" + Math.floor(pixel.y / 36);
+      if (occupied.has(key) || seen.has(item.name)) continue;
+      occupied.add(key);
+      seen.add(item.name);
+      const tag = node("div", "local-map-label " + item.kind, item.name);
+      tag.dir = "auto";
+      const icon = L.divIcon({
+        html: tag,
+        className: "local-label-icon",
+        iconSize: [140, 30],
+        iconAnchor: [70, 15],
+      });
+      L.marker(item.coordinates, {
+        icon,
+        pane: "localLabels",
+        interactive: false,
+        keyboard: false,
+      }).addTo(baseLabels);
+      if (++count >= 85) break;
     }
   }
-  function themeChanged(){if(baseMapData)drawBase();}
-  function fit(){
-    if(bounds)map.fitBounds(bounds,{padding:[34,34],maxZoom:16.5,animate:false});
+  function themeChanged() {
+    if (baseMapData) drawBase();
   }
-  function popup(p){
-    const detail=node("div","map-detail");detail.append(node("small",null,p.depot?"ORIGIN":"DELIVERY STOP"),node("strong",null,p.depot?"Distribution depot":p.id));
-    if(!p.depot){
-      detail.append(node("p",null,`${p.vehicle||"Unassigned"} · sequence ${p.order??"—"}`),
-        node("p",null,`${p.packages??"—"} packages · ${Number.isFinite(p.service_seconds)?(p.service_seconds/60).toFixed(1)+" min service":"—"}`));
-      const schedule=activeData?.plan?.vehicle_routes?.find(v=>v.vehicle_id===p.vehicle)?.schedule||activeData?.plan?.vehicle_routes?.find(v=>v.vehicle_id===p.vehicle)?.diagnostic_schedule||activeData?.plan?.schedule;
-      const arrival=schedule?.stops?.find(s=>s.stop_id===p.id)?.arrival_seconds;
-      if(Number.isFinite(arrival)&&activeData?.departure_time){const [h,m]=activeData.departure_time.split(":").map(Number);const total=h*60+m+Math.round(arrival/60);detail.append(node("p",null,"ETA "+String(Math.floor(total/60)%24).padStart(2,"0")+":"+String(total%60).padStart(2,"0")+(total>=1440?" +"+Math.floor(total/1440)+"d":"")));}
-      if(p.has_time_window&&activeData?.departure_time){const [h,m]=activeData.departure_time.split(":").map(Number);const fmt=offset=>{const total=h*60+m+Math.round(offset*60),within=((total%1440)+1440)%1440;return String(Math.floor(within/60)).padStart(2,"0")+":"+String(within%60).padStart(2,"0")+(total>=1440?" +"+Math.floor(total/1440)+"d":"");};detail.append(node("p",null,`Window ${fmt(p.tw_start_h)}–${fmt(p.tw_end_h)}`));}
+  function fit() {
+    if (bounds) map.fitBounds(bounds, { padding: [34, 34], maxZoom: 16.5, animate: false });
+  }
+  function popup(p) {
+    const detail = node("div", "map-detail");
+    detail.append(
+      node("small", null, p.depot ? "ORIGIN" : "DELIVERY STOP"),
+      node("strong", null, p.depot ? "Distribution depot" : p.id),
+    );
+    if (!p.depot) {
+      detail.append(
+        node("p", null, `${p.vehicle || "Unassigned"} · sequence ${p.order ?? "—"}`),
+        node(
+          "p",
+          null,
+          `${p.packages ?? "—"} packages · ${Number.isFinite(p.service_seconds) ? (p.service_seconds / 60).toFixed(1) + " min service" : "—"}`,
+        ),
+      );
+      const schedule =
+        activeData?.plan?.vehicle_routes?.find((v) => v.vehicle_id === p.vehicle)?.schedule ||
+        activeData?.plan?.vehicle_routes?.find((v) => v.vehicle_id === p.vehicle)
+          ?.diagnostic_schedule ||
+        activeData?.plan?.schedule;
+      const arrival = schedule?.stops?.find((s) => s.stop_id === p.id)?.arrival_seconds;
+      if (Number.isFinite(arrival) && activeData?.departure_time) {
+        const [h, m] = activeData.departure_time.split(":").map(Number);
+        const total = h * 60 + m + Math.round(arrival / 60);
+        detail.append(
+          node(
+            "p",
+            null,
+            "ETA " +
+              String(Math.floor(total / 60) % 24).padStart(2, "0") +
+              ":" +
+              String(total % 60).padStart(2, "0") +
+              (total >= 1440 ? " +" + Math.floor(total / 1440) + "d" : ""),
+          ),
+        );
+      }
+      if (p.has_time_window && activeData?.departure_time) {
+        const [h, m] = activeData.departure_time.split(":").map(Number);
+        const fmt = (offset) => {
+          const total = h * 60 + m + Math.round(offset * 60),
+            within = ((total % 1440) + 1440) % 1440;
+          return (
+            String(Math.floor(within / 60)).padStart(2, "0") +
+            ":" +
+            String(within % 60).padStart(2, "0") +
+            (total >= 1440 ? " +" + Math.floor(total / 1440) + "d" : "")
+          );
+        };
+        detail.append(node("p", null, `Window ${fmt(p.tw_start_h)}–${fmt(p.tw_end_h)}`));
+      }
     }
     return detail;
   }
-  function marker(p){
-    const icon=document.createElement("div");icon.className=p.depot?"map-pin depot-pin":"map-pin stop-pin";
-    icon.textContent=p.depot?"D":String(p.order??"·");icon.style.setProperty("--pin",p.depot?"#172d44":colorFor(p));
-    const m=L.marker([p.lat,p.lng],{icon:L.divIcon({html:icon,className:"route-marker",iconSize:p.depot?[30,30]:[24,24],iconAnchor:p.depot?[15,15]:[12,12]}),title:p.depot?"Depot":`${p.id} · ${p.vehicle||"Unassigned"}`,keyboard:true,zIndexOffset:p.depot?500:0});
-    m.bindPopup(popup(p),{maxWidth:220,closeButton:true});m._optimileStop=p.id;m._optimileVehicle=p.vehicle||"";
+  function marker(p) {
+    const icon = document.createElement("div");
+    icon.className = p.depot ? "map-pin depot-pin" : "map-pin stop-pin";
+    icon.textContent = p.depot ? "D" : String(p.order ?? "·");
+    icon.style.setProperty("--pin", p.depot ? "#172d44" : colorFor(p));
+    const m = L.marker([p.lat, p.lng], {
+      icon: L.divIcon({
+        html: icon,
+        className: "route-marker",
+        iconSize: p.depot ? [30, 30] : [24, 24],
+        iconAnchor: p.depot ? [15, 15] : [12, 12],
+      }),
+      title: p.depot ? "Depot" : `${p.id} · ${p.vehicle || "Unassigned"}`,
+      keyboard: true,
+      zIndexOffset: p.depot ? 500 : 0,
+    });
+    m.bindPopup(popup(p), { maxWidth: 220, closeButton: true });
+    m._optimileStop = p.id;
+    m._optimileVehicle = p.vehicle || "";
     return m;
   }
-  function draw(){
-    if(!activeData)return;
-    const data=activeData;
-    routeLayers.clearLayers();baseline.clearLayers();markers.clearLayers();
-    const points=data.stops.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lng));
-    for(const route of data.map?.paths||[]){
-      if(selectedVehicle&&route.vehicle!==selectedVehicle)continue;
-      const line=asLatLng(route.path);
-      L.polyline(line,{color:"#162b41",weight:7,opacity:.9,lineJoin:"round",interactive:false}).addTo(routeLayers);
-      L.polyline(line,{color:route.color,weight:4.5,opacity:1,lineJoin:"round",interactive:false}).addTo(routeLayers);
+  function draw() {
+    if (!activeData) return;
+    const data = activeData;
+    routeLayers.clearLayers();
+    baseline.clearLayers();
+    markers.clearLayers();
+    const points = data.stops.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+    for (const route of data.map?.paths || []) {
+      if (selectedVehicle && route.vehicle !== selectedVehicle) continue;
+      const line = asLatLng(route.path);
+      L.polyline(line, {
+        color: "#162b41",
+        weight: 7,
+        opacity: 0.9,
+        lineJoin: "round",
+        interactive: false,
+      }).addTo(routeLayers);
+      L.polyline(line, {
+        color: route.color,
+        weight: 4.5,
+        opacity: 1,
+        lineJoin: "round",
+        interactive: false,
+      }).addTo(routeLayers);
     }
-    if(compare&&data.map?.baseline&&!selectedVehicle)L.polyline(asLatLng(data.map.baseline.path),{color:"#475569",weight:3.5,dashArray:"8 7",opacity:.85,interactive:false}).addTo(baseline);
-    for(const p of points)if(p.depot||!selectedVehicle||p.vehicle===selectedVehicle)marker(p).addTo(markers);
-    const visible=points.filter(p=>p.depot||!selectedVehicle||p.vehicle===selectedVehicle);
-    const vertices=visible.map(p=>[p.lat,p.lng]);for(const route of data.map?.paths||[])if(!selectedVehicle||route.vehicle===selectedVehicle)vertices.push(...asLatLng(route.path));if(compare&&data.map?.baseline&&!selectedVehicle)vertices.push(...asLatLng(data.map.baseline.path));bounds=vertices.length?L.latLngBounds(vertices):null;
-    const leg=q("legend");leg.replaceChildren(node("span",null,"◆ Depot"));
-    if(compare&&data.map?.baseline)leg.append(node("span",null,"╌ Driver baseline"));
-    for(const r of data.routes){
-      const b=node("button","legend-item"),dot=node("i");dot.style.background=r.color;
-      b.append(dot,document.createTextNode(r.vehicle));b.type="button";b.setAttribute("aria-pressed",String(selectedVehicle===r.vehicle));b.onclick=()=>{
-        const value=selectedVehicle===r.vehicle?"":r.vehicle;selectVehicle(value);q("vehicle-filter").value=value;q("vehicle-filter").dispatchEvent(new Event("change"));
-      };leg.append(b);
+    if (compare && data.map?.baseline && !selectedVehicle)
+      L.polyline(asLatLng(data.map.baseline.path), {
+        color: "#475569",
+        weight: 3.5,
+        dashArray: "8 7",
+        opacity: 0.85,
+        interactive: false,
+      }).addTo(baseline);
+    for (const p of points)
+      if (p.depot || !selectedVehicle || p.vehicle === selectedVehicle) marker(p).addTo(markers);
+    const visible = points.filter(
+      (p) => p.depot || !selectedVehicle || p.vehicle === selectedVehicle,
+    );
+    const vertices = visible.map((p) => [p.lat, p.lng]);
+    for (const route of data.map?.paths || [])
+      if (!selectedVehicle || route.vehicle === selectedVehicle)
+        vertices.push(...asLatLng(route.path));
+    if (compare && data.map?.baseline && !selectedVehicle)
+      vertices.push(...asLatLng(data.map.baseline.path));
+    bounds = vertices.length ? L.latLngBounds(vertices) : null;
+    const leg = q("legend");
+    leg.replaceChildren(node("span", null, "◆ Depot"));
+    if (compare && data.map?.baseline) leg.append(node("span", null, "╌ Driver baseline"));
+    for (const r of data.routes) {
+      const b = node("button", "legend-item"),
+        dot = node("i");
+      dot.style.background = r.color;
+      b.append(dot, document.createTextNode(r.vehicle));
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(selectedVehicle === r.vehicle));
+      b.onclick = () => {
+        const value = selectedVehicle === r.vehicle ? "" : r.vehicle;
+        selectVehicle(value);
+        q("vehicle-filter").value = value;
+        q("vehicle-filter").dispatchEvent(new Event("change"));
+      };
+      leg.append(b);
     }
   }
-  function render(data,baselineEnabled=false){
-    setup();draftMode=false;draftLayer.clearLayers();q("map-wrap").classList.remove("is-editing");const newInput=!activeData||activeData.route_id!==data.route_id||activeData.input_kind!==data.input_kind;
-    if(data.input_kind!=="simulation")setMode("offline");
-    activeData=data;compare=baselineEnabled;selectedVehicle="";
+  function render(data, baselineEnabled = false) {
+    setup();
+    draftMode = false;
+    draftLayer.clearLayers();
+    q("map-wrap").classList.remove("is-editing");
+    const newInput =
+      !activeData ||
+      activeData.route_id !== data.route_id ||
+      activeData.input_kind !== data.input_kind;
+    if (data.input_kind !== "simulation") setMode("offline");
+    activeData = data;
+    compare = baselineEnabled;
+    selectedVehicle = "";
     roads.clearLayers();
-    if(data.map?.roads?.length)L.polyline(data.map.roads.map(row=>asLatLng(row.path)),{color:"#91a3b5",weight:1.2,opacity:.55,interactive:false}).addTo(roads);
-    draw();q("map-empty").hidden=Boolean(data.stops?.length);
-    map.invalidateSize({pan:false});fit();
+    if (data.map?.roads?.length)
+      L.polyline(
+        data.map.roads.map((row) => asLatLng(row.path)),
+        { color: "#91a3b5", weight: 1.2, opacity: 0.55, interactive: false },
+      ).addTo(roads);
+    draw();
+    q("map-empty").hidden = Boolean(data.stops?.length);
+    map.invalidateSize({ pan: false });
+    fit();
     // Demo catalog explicitly uses public street tiles. User custom CSV stays
     // offline by default; Street button opt-in only exposes tile viewport.
-    if(data.input_kind!=="simulation")setMode("offline");
-    else if(newInput)setMode("street");
+    if (data.input_kind !== "simulation") setMode("offline");
+    else if (newInput) setMode("street");
     else setMode(activeMode);
   }
-  function beginDraft(extent,onClick,onMove){
-    setup();draftMode=true;draftClick=onClick;draftMove=onMove;activeData=null;
-    routeLayers.clearLayers();baseline.clearLayers();markers.clearLayers();draftLayer.clearLayers();selectedVehicle="";compare=false;
-    setMode("offline");q("map-wrap").classList.add("is-editing");q("map-empty").hidden=true;
-    draftBounds=L.latLngBounds([[extent.south,extent.west],[extent.north,extent.east]]);bounds=draftBounds;
-    map.invalidateSize({pan:true,animate:false});fit();requestAnimationFrame(()=>{if(draftMode){map.invalidateSize({pan:true,animate:false});map.fitBounds(draftBounds,{padding:[32,32],animate:false});}});status("Draft mode · click a street within the outlined service area");
-  }
-  function renderDraft(depot,stops){
-    if(!draftMode)return;
+  function beginDraft(extent, onClick, onMove) {
+    setup();
+    draftMode = true;
+    draftClick = onClick;
+    draftMove = onMove;
+    activeData = null;
+    routeLayers.clearLayers();
+    baseline.clearLayers();
+    markers.clearLayers();
     draftLayer.clearLayers();
-    if(draftBounds)L.rectangle(draftBounds,{color:"#0d8e7e",weight:2,dashArray:"8 5",fill:false,interactive:false}).addTo(draftLayer);
-    for(const [p,label,isDepot] of [...(depot?[[depot,"D",true]]:[]),...stops.map((p,i)=>[p,String(i+1),false])]){
-      const icon=node("div",isDepot?"map-pin depot-pin":"map-pin stop-pin",label);icon.style.setProperty("--pin",isDepot?"#172d44":"#2bc9aa");
-      const m=L.marker([p.lat,p.lng],{draggable:true,icon:L.divIcon({html:icon,className:"route-marker",iconSize:[26,26],iconAnchor:[13,13]}),title:isDepot?"Move depot":"Move "+p.id});
-      m.on("dragend",()=>{const point=m.getLatLng();if(draftMove)draftMove(isDepot?"DEPOT":p.id,point.lat,point.lng);});m.addTo(draftLayer);
-    }
-    const all=[...(depot?[depot]:[]),...stops];bounds=all.length?L.latLngBounds(all.map(p=>[p.lat,p.lng])):draftBounds;
-    q("legend").replaceChildren(node("span",null,"◆ Draft depot"),node("span",null,"● Draft delivery stops"),node("span",null,"╌ Supported routing area"));
+    selectedVehicle = "";
+    compare = false;
+    setMode("offline");
+    q("map-wrap").classList.add("is-editing");
+    q("map-empty").hidden = true;
+    draftBounds = L.latLngBounds([
+      [extent.south, extent.west],
+      [extent.north, extent.east],
+    ]);
+    bounds = draftBounds;
+    map.invalidateSize({ pan: true, animate: false });
+    fit();
+    requestAnimationFrame(() => {
+      if (draftMode) {
+        map.invalidateSize({ pan: true, animate: false });
+        map.fitBounds(draftBounds, { padding: [32, 32], animate: false });
+      }
+    });
+    status("Draft mode · click a street within the outlined service area");
   }
-  function endDraft(){if(draftMode){draftMode=false;draftLayer.clearLayers();q("map-wrap").classList.remove("is-editing");}}
-  function setCompare(value){compare=value;draw();if(value)fit();}
-  function selectVehicle(name){selectedVehicle=name;draw();fit();}
-  function focusStop(id){if(!activeData)return;let m=markers.getLayers().find(x=>x._optimileStop===id);if(!m){selectedVehicle="";draw();m=markers.getLayers().find(x=>x._optimileStop===id);}if(m){map.setView(m.getLatLng(),Math.max(15.5,map.getZoom()),{animate:false});m.openPopup();}}
-  function resize(){if(map&&q("map").offsetWidth)map.invalidateSize({pan:false});}
-  return {render,fit,setCompare,selectVehicle,focusStop,resize,themeChanged,beginDraft,renderDraft,endDraft};
+  function renderDraft(depot, stops) {
+    if (!draftMode) return;
+    draftLayer.clearLayers();
+    if (draftBounds)
+      L.rectangle(draftBounds, {
+        color: "#0d8e7e",
+        weight: 2,
+        dashArray: "8 5",
+        fill: false,
+        interactive: false,
+      }).addTo(draftLayer);
+    for (const [p, label, isDepot] of [
+      ...(depot ? [[depot, "D", true]] : []),
+      ...stops.map((p, i) => [p, String(i + 1), false]),
+    ]) {
+      const icon = node("div", isDepot ? "map-pin depot-pin" : "map-pin stop-pin", label);
+      icon.style.setProperty("--pin", isDepot ? "#172d44" : "#2bc9aa");
+      const m = L.marker([p.lat, p.lng], {
+        draggable: true,
+        icon: L.divIcon({
+          html: icon,
+          className: "route-marker",
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        }),
+        title: isDepot ? "Move depot" : "Move " + p.id,
+      });
+      m.on("dragend", () => {
+        const point = m.getLatLng();
+        if (draftMove) draftMove(isDepot ? "DEPOT" : p.id, point.lat, point.lng);
+      });
+      m.addTo(draftLayer);
+    }
+    const all = [...(depot ? [depot] : []), ...stops];
+    bounds = all.length ? L.latLngBounds(all.map((p) => [p.lat, p.lng])) : draftBounds;
+    q("legend").replaceChildren(
+      node("span", null, "◆ Draft depot"),
+      node("span", null, "● Draft delivery stops"),
+      node("span", null, "╌ Supported routing area"),
+    );
+  }
+  function endDraft() {
+    if (draftMode) {
+      draftMode = false;
+      draftLayer.clearLayers();
+      q("map-wrap").classList.remove("is-editing");
+    }
+  }
+  function setCompare(value) {
+    compare = value;
+    draw();
+    if (value) fit();
+  }
+  function selectVehicle(name) {
+    selectedVehicle = name;
+    draw();
+    fit();
+  }
+  function focusStop(id) {
+    if (!activeData) return;
+    let m = markers.getLayers().find((x) => x._optimileStop === id);
+    if (!m) {
+      selectedVehicle = "";
+      draw();
+      m = markers.getLayers().find((x) => x._optimileStop === id);
+    }
+    if (m) {
+      map.setView(m.getLatLng(), Math.max(15.5, map.getZoom()), { animate: false });
+      m.openPopup();
+    }
+  }
+  function resize() {
+    if (map && q("map").offsetWidth) map.invalidateSize({ pan: true, animate: false });
+  }
+  // Map-coordinate projection is used by the browser acceptance check to click
+  // genuine public-road locations rather than arbitrary pixels.
+  function projectPoint(lat, lng) {
+    const p = map.latLngToContainerPoint([lat, lng]);
+    return { x: p.x, y: p.y };
+  }
+  return {
+    render,
+    fit,
+    setCompare,
+    selectVehicle,
+    focusStop,
+    resize,
+    themeChanged,
+    beginDraft,
+    renderDraft,
+    endDraft,
+    projectPoint,
+  };
 })();
