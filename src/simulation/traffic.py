@@ -144,8 +144,8 @@ def adjusted_graph(graph, snapshot):
         matched |= near
     elif kind == "tomtom":
         sampled_at = datetime.fromisoformat(snapshot["sampled_at"])
-        if (datetime.now(timezone.utc) - sampled_at).total_seconds() > 600:
-            raise ValueError("Live traffic snapshot is older than ten minutes. Refresh or clear it before replanning.")
+        if (datetime.now(timezone.utc) - sampled_at).total_seconds() > 900:
+            raise ValueError("Live traffic snapshot is older than fifteen minutes. Refresh it or switch to static estimates before replanning.")
         v = end - start
         length = np.linalg.norm(v, axis=1)
         for reading in snapshot["readings"]:

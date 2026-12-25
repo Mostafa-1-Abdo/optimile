@@ -251,10 +251,10 @@
                     type="button"
                     class="sample-button secondary"
                   >
-                    Choose new stop on map
+                    Pick delivery location
                   </button>
                   <div id="dynamic-order-point" class="field-hint">
-                    No stop selected
+                    Click a street on the map to place a new delivery.
                   </div>
                   <div class="dynamic-fields">
                     <div>
@@ -280,32 +280,37 @@
                         required
                       />
                     </div>
-                    <div>
-                      <label for="dynamic-largest">Largest parcel L</label
-                      ><input
-                        id="dynamic-largest"
-                        type="number"
-                        min="0.01"
-                        max="100000"
-                        step="any"
-                        value="8"
-                        required
-                      />
-                    </div>
                   </div>
-                  <div class="dynamic-fields">
-                    <div>
-                      <label for="dynamic-window-start">Window opens</label
-                      ><input id="dynamic-window-start" type="time" />
+                  <details class="advanced order-options">
+                    <summary>Optional parcel & delivery details</summary>
+                    <label for="dynamic-largest">Largest parcel (L)</label>
+                    <input
+                      id="dynamic-largest"
+                      type="number"
+                      min="0.01"
+                      max="100000"
+                      step="any"
+                      placeholder="Estimated from parcel count"
+                    />
+                    <p class="field-hint">
+                      If blank, assumes equal-sized parcels.
+                    </p>
+                    <div class="dynamic-fields">
+                      <div>
+                        <label for="dynamic-window-start">Service after</label
+                        ><input id="dynamic-window-start" type="time" />
+                      </div>
+                      <div>
+                        <label for="dynamic-window-end">Service before</label
+                        ><input id="dynamic-window-end" type="time" />
+                      </div>
                     </div>
-                    <div>
-                      <label for="dynamic-window-end">Window closes</label
-                      ><input id="dynamic-window-end" type="time" />
-                    </div>
-                  </div>
+                    <p class="field-hint">
+                      Optional service-start window on the departure date.
+                    </p>
+                  </details>
                   <p class="field-hint">
                     New parcels must be available on the selected vehicle.
-                    Windows use the original departure date.
                   </p>
                   <button
                     type="submit"
@@ -313,13 +318,16 @@
                     class="secondary"
                     disabled
                   >
-                    Add &amp; replan
+                    Add delivery
                   </button>
                 </form>
-                <label for="dynamic-cancel-stop">Cancel pending order</label>
+                <label for="dynamic-cancel-stop">Cancel delivery</label>
                 <select id="dynamic-cancel-stop"></select>
+                <p class="field-hint">
+                  Map number · delivery ID. Select to locate it on the map.
+                </p>
                 <button id="dynamic-cancel" class="secondary" type="button">
-                  Cancel &amp; replan
+                  Cancel delivery
                 </button>
                 <p class="field-hint">
                   Cancelled parcels still occupy vehicle capacity in this pilot.
@@ -327,70 +335,92 @@
               </details>
               <details class="advanced" id="dynamic-traffic">
                 <summary>Traffic conditions</summary>
-                <form id="dynamic-traffic-form">
-                  <button
-                    id="dynamic-pick-traffic"
-                    class="sample-button secondary"
-                    type="button"
+                <label class="toggle" id="dynamic-auto-label">
+                  <input id="dynamic-auto" type="checkbox" disabled />
+                  <span
+                    >Live traffic<small
+                      >Auto-refresh every 10 minutes while this dispatch is
+                      open</small
+                    ></span
                   >
-                    Choose congestion area on map
-                  </button>
-                  <div id="dynamic-traffic-point" class="field-hint">
-                    No area selected
-                  </div>
-                  <div class="dynamic-fields">
-                    <div>
-                      <label for="dynamic-radius">Radius (m)</label
-                      ><input
-                        id="dynamic-radius"
-                        type="number"
-                        value="500"
-                        min="100"
-                        max="1500"
-                        step="100"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label for="dynamic-slowdown">Travel time</label
-                      ><select id="dynamic-slowdown">
-                        <option value="1.5">1.5×</option>
-                        <option value="2" selected>2×</option>
-                        <option value="3">3×</option>
-                        <option value="4">4×</option>
-                      </select>
-                    </div>
-                  </div>
-                  <button
-                    type="submit"
-                    id="dynamic-apply-traffic"
-                    class="secondary"
-                    disabled
-                  >
-                    Simulate &amp; replan
-                  </button>
-                </form>
+                </label>
+                <div id="dynamic-live-info" class="field-hint">
+                  Live source not configured.
+                </div>
                 <button
                   id="dynamic-live"
                   type="button"
                   class="secondary"
                   disabled
+                  hidden
                 >
-                  Refresh live traffic
+                  Refresh now
                 </button>
-                <div id="dynamic-live-info" class="field-hint">
-                  Optional live traffic source not configured.
-                </div>
-                <button
-                  id="dynamic-clear-traffic"
-                  type="button"
-                  class="secondary"
+                <details
+                  class="advanced traffic-test"
+                  id="dynamic-test-traffic"
+                  hidden
                 >
-                  Clear traffic scenario
-                </button>
+                  <summary>Test simulated congestion</summary>
+                  <p class="field-hint">
+                    For testing only. Switches off live traffic and slows a
+                    chosen area artificially.
+                  </p>
+                  <form id="dynamic-traffic-form">
+                    <button
+                      id="dynamic-pick-traffic"
+                      class="sample-button secondary"
+                      type="button"
+                    >
+                      Choose congestion area on map
+                    </button>
+                    <div id="dynamic-traffic-point" class="field-hint">
+                      No area selected
+                    </div>
+                    <div class="dynamic-fields">
+                      <div>
+                        <label for="dynamic-radius">Test area radius (m)</label
+                        ><input
+                          id="dynamic-radius"
+                          type="number"
+                          value="500"
+                          min="100"
+                          max="1500"
+                          step="100"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label for="dynamic-slowdown">Travel time</label
+                        ><select id="dynamic-slowdown">
+                          <option value="1.5">1.5×</option>
+                          <option value="2" selected>2×</option>
+                          <option value="3">3×</option>
+                          <option value="4">4×</option>
+                        </select>
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      id="dynamic-apply-traffic"
+                      class="secondary"
+                      disabled
+                    >
+                      Run congestion test
+                    </button>
+                  </form>
+                  <button
+                    id="dynamic-clear-traffic"
+                    type="button"
+                    class="secondary"
+                    hidden
+                  >
+                    Reset congestion test
+                  </button>
+                </details>
               </details>
               <button id="dynamic-end" type="button" class="secondary">
-                End simulation · return to plan
+                Return to planner
               </button>
             </section>
             <div id="notice" class="notice" role="status">

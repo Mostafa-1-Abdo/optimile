@@ -1603,3 +1603,47 @@ body.map-expanded {
   font-weight: 800;
   opacity: 0.8;
 }
+
+#dynamic-controls .order-options,
+#dynamic-controls .traffic-test {
+  margin-top: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+#dynamic-controls .order-options summary,
+#dynamic-controls .traffic-test summary {
+  font-size: 13px;
+  color: var(--muted);
+}
+#dynamic-auto-label {
+  margin: 10px 0 4px;
+}
+#dynamic-live-info {
+  line-height: 1.5;
+  margin-bottom: 8px;
+}
+#dynamic-end {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent-ink);
+}
+#dynamic-end:hover {
+  background: var(--accent-soft);
+}
+
+/* Placement mode is visible even when the map is using street tiles. */
+#map-wrap.is-editing #map,
+#map-wrap.is-editing .leaflet-grab,
+#map-wrap.is-editing .leaflet-marker-icon,
+#map-wrap.is-editing .leaflet-interactive {
+  cursor: crosshair !important;
+}
+#dynamic-pick-order[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+#dynamic-order-point.location-selected {
+  color: var(--accent-ink);
+  font-weight: 650;
+}

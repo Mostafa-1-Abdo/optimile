@@ -131,3 +131,53 @@ class DynamicTests(unittest.TestCase):
         self.update({"kind":"traffic_clear"})
         self.assertEqual(self.result["metrics"]["traffic_delay_seconds"],0)
         self.assertEqual(set(x["stop_id"] for x in self.result["pending"]),{"a"})
+
+    @unittest.skipUnless(httpx is not None, 'optional V2 HTTP client')
+    def test_automatic_live_tick_is_opt_in_rate_limited_and_stabilizes(self):
+        from datetime import datetime, timezone
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from src.serving.dynamic_api import register_dynamic_routes
+        app = FastAPI()
+        register_dynamic_routes(app, lambda: None, lambda: self.graph)
+        snapshot = {"source":"tomtom", "sampled_at":datetime.now(timezone.utc).isoformat(),
+                    "attempted":1,"readings":[{"shape":[[30.05,31.24],[30.05,31.245]],
+                    "confidence":0.9,"multiplier":1.1,"closed":False}]}
+        # Monotonic server clock drives refreshes; HTTP provider is mocked.
+        now=[1000.]
+        with patch("src.serving.dynamic_api.monotonic", side_effect=lambda:now[0]),              patch("src.serving.dynamic_api.traffic.fetch_tomtom", return_value=snapshot) as fetch,              patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":"mock-key"}):
+            c=TestClient(app)
+            initial=c.post("/api/v2/dynamic/start",json={"seed":self.seed})
+            self.assertEqual(initial.status_code,200,initial.text)
+            d=initial.json()
+            endpoint="/api/v2/dynamic/"+d["session_id"]+"/event"
+            def event(kind):
+                nonlocal d
+                r=c.post(endpoint,json={"revision":d["revision"],"kind":kind})
+                self.assertEqual(r.status_code,200,r.text)
+                d=r.json()
+                return d
+            order=d["fleet"][0]["sequence"]
+            event("traffic_auto_tick")
+            self.assertEqual(fetch.call_count,0)
+            event("traffic_auto_on")
+            self.assertTrue(d["auto_live"])
+            self.assertEqual(fetch.call_count,1)
+            self.assertEqual(d["traffic"]["kept_order_vehicles"],1)
+            self.assertEqual(d["fleet"][0]["sequence"],order)
+            self.assertEqual(d["next_refresh_seconds"],600)
+            # Early ticks are local no-ops, even if the browser is too eager.
+            rev=d["revision"];now[0]+=599
+            event("traffic_auto_tick")
+            self.assertEqual(fetch.call_count,1)
+            self.assertEqual(d["revision"],rev)
+            now[0]+=1
+            event("traffic_auto_tick")
+            self.assertEqual(fetch.call_count,2)
+            self.assertEqual(d["revision"],rev+1)
+            event("traffic_auto_off")
+            self.assertFalse(d["auto_live"])
+            self.assertEqual(d["traffic"]["source"],"static")
+            now[0]+=600
+            event("traffic_auto_tick")
+            self.assertEqual(fetch.call_count,2)

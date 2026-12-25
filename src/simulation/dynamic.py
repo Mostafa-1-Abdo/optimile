@@ -86,7 +86,7 @@ def shifted_manifest(state, vehicle, stops):
                    departure_date=now.date().isoformat(), departure_time=now.time().isoformat())
 
 
-def plan(state, graph, artifacts):
+def plan(state, graph, artifacts, *, previous=None, stabilize=False):
     """Keep original ML contracts. Traffic delay modifies the predicted matrix,
     not the model's static-road features; Tier 3 uses the resulting costs."""
     weighted, traffic = adjusted_graph(graph, state["traffic"])
@@ -95,6 +95,8 @@ def plan(state, graph, artifacts):
     paths, routes, cards, pending = [], [], [], []
     total_drive = service = duration = peak = delay = 0.
     total_capacity = len(state["fleet"])
+    previous_cards = {c["vehicle"]: c for c in (previous or {}).get("fleet", [])}
+    kept_orders = reordered = 0
     for vehicle, v in state["fleet"].items():
         if remaining_volume(state, vehicle) > math.floor(v["capacity_cm3"]):
             raise ValueError(f"{vehicle} cannot carry the remaining parcels with its configured capacity.")
@@ -125,13 +127,44 @@ def plan(state, graph, artifacts):
                              "Simulation-trained travel estimates plus traffic snapshot delta")
         planned = predict_service(m, _artifact(artifacts, "tier2"))
         available_for_pending = max(1., v["capacity_cm3"] - reserved)
-        result = solve_fleet(planned, costs, [{"vehicle_id": vehicle, "capacity_cm3": available_for_pending}],
-                             capacity_only=not state["enforce_windows"], time_limit_seconds=1)
-        if result["status"] != "feasible":
-            raise ValueError(f"{vehicle}: {result.get('reason', 'No feasible remaining route.')} Previous dispatch unchanged.")
-        solution = result["vehicle_routes"][0]
-        order = solution["sequence"]
-        schedule = solution["schedule"] or evaluate_schedule(planned, costs, order)
+        prior = previous_cards.get(vehicle) if stabilize else None
+        fixed_order = prior["sequence"] if prior else None
+        fixed_schedule = None
+        if fixed_order and fixed_order[0] == m.depot.node_id and set(fixed_order) == set(m.node_ids):
+            candidate = evaluate_schedule(planned, costs, fixed_order)
+            if candidate["completion_seconds"] is not None and (
+                not state["enforce_windows"] or candidate["window_feasible"] is True
+            ):
+                fixed_schedule = candidate
+        # Preserve a feasible delivery sequence for small snapshot changes.
+        # Geometry still follows the updated weighted road graph, and every ETA
+        # is recalculated even when stop ordering is unchanged.
+        if fixed_schedule is not None and abs(fixed_schedule["drive_seconds"] - prior["drive_seconds"]) < max(60., .05 * prior["drive_seconds"]):
+            order, schedule = fixed_order, fixed_schedule
+            drive_seconds = fixed_schedule["drive_seconds"]
+        else:
+            result = solve_fleet(planned, costs, [{"vehicle_id": vehicle, "capacity_cm3": available_for_pending}],
+                                 capacity_only=not state["enforce_windows"], time_limit_seconds=1)
+            if result["status"] != "feasible":
+                if fixed_schedule is None:
+                    raise ValueError(f"{vehicle}: {result.get('reason', 'No feasible remaining route.')} Previous dispatch unchanged.")
+                order, schedule = fixed_order, fixed_schedule
+                drive_seconds = fixed_schedule["drive_seconds"]
+            else:
+                solution = result["vehicle_routes"][0]
+                order = solution["sequence"]
+                schedule = solution["schedule"] or evaluate_schedule(planned, costs, order)
+                drive_seconds = solution["drive_seconds"]
+                # Reordering must materially improve driving time, unless the
+                # prior order was infeasible under required time windows.
+                if fixed_schedule is not None and fixed_schedule["drive_seconds"] - drive_seconds < max(30., .02 * fixed_schedule["drive_seconds"]):
+                    order, schedule = fixed_order, fixed_schedule
+                    drive_seconds = fixed_schedule["drive_seconds"]
+        if prior is not None:
+            if order == fixed_order:
+                kept_orders += 1
+            else:
+                reordered += 1
         if schedule["completion_seconds"] is None:
             raise ValueError("Remaining route timing is unavailable.")
         rows = []
@@ -154,17 +187,19 @@ def plan(state, graph, artifacts):
                            "vehicle": vehicle, "order": number, "color": v["color"],
                            "eta_seconds": record["arrival_seconds"], "has_time_window": original.has_time_window,
                            "tw_start_h": original.tw_start_h, "tw_end_h": original.tw_end_h})
-        c.update(sequence=order, schedule=rows, drive_seconds=solution["drive_seconds"],
+        c.update(sequence=order, schedule=rows, drive_seconds=drive_seconds,
                  finish_seconds=ready + schedule["completion_seconds"])
         geometry = route_lines(weighted, m, [(vehicle, order, v["color"])], max_background_edges=1000)
         paths.extend(geometry["paths"])
         routes.append({"vehicle": vehicle, "sequence": order, "color": v["color"]})
-        total_drive += solution["drive_seconds"]
+        total_drive += drive_seconds
         service += sum(row["service_seconds"] for row in rows)
         delay += delta
         duration += schedule["completion_seconds"]
         peak = max(peak, c["finish_seconds"])
         cards.append(c)
+    if stabilize:
+        traffic.update(kept_order_vehicles=kept_orders, reordered_vehicles=reordered)
     completed = []
     cancelled = []
     history = []
@@ -242,5 +277,5 @@ def apply(state, previous, event, graph, artifacts, live_snapshot=None):
     else:
         raise ValueError("Unknown dispatch event.")
     draft["revision"] += 1
-    result = plan(draft, graph, artifacts)
+    result = plan(draft, graph, artifacts, previous=previous, stabilize=kind == "traffic_live")
     return draft, result

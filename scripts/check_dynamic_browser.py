@@ -67,7 +67,7 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                         page.evaluate("window.scrollTo(0,0)")
                         page.screenshot(path=str(root / name))
 
-                page.goto(address, wait_until="domcontentloaded")
+                page.goto(address + "/?traffic_test=1", wait_until="domcontentloaded")
                 wait_state("preview")
                 page.locator("#fleet-plus").click()
                 page.locator("#fleet-plus").click()
@@ -75,6 +75,7 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 wait_state("complete")
                 data = click_update("#dynamic-start", "/dynamic/start", "Dispatch started")
                 assert page.locator("#dynamic-live").is_disabled()
+                assert page.locator("#dynamic-auto").is_disabled()
                 assert data["metrics"]["pending"] == 25
                 shot("01_dispatch.png")
                 v = next(v for v in data["fleet"] if v["pending"])
@@ -89,14 +90,17 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
 
                 def choose(button, field, empty):
                     page.locator(button).click()
+                    assert page.locator("#map").evaluate("(m)=>getComputedStyle(m).cursor") == "crosshair"
                     page.wait_for_timeout(400)
                     pixel = page.evaluate("([lat,lng])=>DispatchMap.projectPoint(lat,lng)", [pos["lat"], pos["lng"]])
                     page.locator("#map").click(position=pixel)
                     page.wait_for_function("([id,empty])=>!document.getElementById(id).textContent.includes(empty)", arg=[field, empty])
 
-                page.locator("#dynamic-orders summary").click()
-                choose("#dynamic-pick-order", "dynamic-order-point", "No stop selected")
+                page.locator("#dynamic-orders > summary").click()
+                choose("#dynamic-pick-order", "dynamic-order-point", "Selecting location")
+                assert "Location selected" in page.locator("#dynamic-order-point").inner_text()
                 page.locator("#dynamic-volume").fill("1")
+                page.locator("#dynamic-controls .order-options summary").click()
                 page.locator("#dynamic-largest").fill("1")
                 data = click_update("#dynamic-add", "/event", "New order loaded")
                 assert len(data["pending"]) == 25
@@ -105,8 +109,9 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 data = click_update("#dynamic-cancel", "/event", "Order cancelled")
                 assert "NEW-001" in data["cancelled"] and first in data["completed"]
                 before = data["metrics"]["remaining_drive_seconds"]
-                page.locator("#dynamic-orders summary").click()
-                page.locator("#dynamic-traffic summary").click()
+                page.locator("#dynamic-orders > summary").click()
+                page.locator("#dynamic-traffic > summary").click()
+                page.locator("#dynamic-test-traffic summary").click()
                 choose("#dynamic-pick-traffic", "dynamic-traffic-point", "No area selected")
                 page.locator("#dynamic-radius").fill("1000")
                 page.locator("#dynamic-slowdown").select_option("3")

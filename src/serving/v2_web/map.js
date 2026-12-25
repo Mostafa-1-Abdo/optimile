@@ -18,6 +18,7 @@ window.DispatchMap = (() => {
     coverageLayer,
     coverageRenderer,
     trafficLayer,
+    pickedLayer,
     pickCallback = null,
     coverageBounds = null,
     showCoverage = false,
@@ -67,6 +68,7 @@ window.DispatchMap = (() => {
     coverageLayer = L.featureGroup().addTo(map);
     coverageRenderer = L.svg({ padding: 0.5 });
     trafficLayer = L.featureGroup().addTo(map);
+    pickedLayer = L.featureGroup().addTo(map);
     baseLayers = L.featureGroup().addTo(map);
     baseLabels = L.featureGroup().addTo(map);
     routeLayers = L.featureGroup().addTo(map);
@@ -738,6 +740,7 @@ window.DispatchMap = (() => {
     activeData = data;
     pickCallback = null;
     trafficLayer.clearLayers();
+    pickedLayer.clearLayers();
     map.attributionControl.removeAttribution("© TomTom");
     if (data.dynamic && data.traffic?.source === "tomtom")
       map.attributionControl.addAttribution("© TomTom");
@@ -784,6 +787,7 @@ window.DispatchMap = (() => {
       draftLayer,
       roads,
       trafficLayer,
+      pickedLayer,
     ])
       layer.clearLayers();
     bounds = null;
@@ -953,6 +957,22 @@ window.DispatchMap = (() => {
       setup();
       pickCallback = callback;
       q("map-wrap").classList.add("is-editing");
+    },
+    showPickedPoint(lat, lng) {
+      setup();
+      pickedLayer.clearLayers();
+      L.circleMarker([lat, lng], {
+        radius: 10,
+        color: "#26b1e6",
+        weight: 3,
+        fillColor: "#fff",
+        fillOpacity: 0.8,
+        dashArray: "4 3",
+        interactive: false,
+      }).addTo(pickedLayer);
+    },
+    clearPickedPoint() {
+      if (pickedLayer) pickedLayer.clearLayers();
     },
     cancelPick() {
       pickCallback = null;
