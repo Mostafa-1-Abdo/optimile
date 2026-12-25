@@ -1,12 +1,12 @@
-# Standalone V2 simulation and CPU model research; not the V1 serving environment.
+# Versions verified for the initial V2 Cairo simulation pilot artifacts.
 -r requirements-benchmark.txt
-pandas>=2.2,<4
-scipy>=1.14,<2
-scikit-learn>=1.5,<2
-joblib>=1.4,<2
-pyarrow>=18,<26
+pandas==3.1.2
+scipy==1.18.1
+scikit-learn==1.10.0
+joblib==1.6.0
+pyarrow==26.0.1
 osmium>=4,<5
-lightgbm>=4.5,<5
-xgboost>=2,<4
-catboost>=1.2,<2
-mlflow-skinny>=3,<4
+lightgbm==4.7.0
+xgboost==3.5.0
+catboost==1.2.10
+mlflow==3.19.0
