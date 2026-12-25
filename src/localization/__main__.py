@@ -125,6 +125,16 @@ def make_parser():
     windows.add_argument("--time-limit-seconds", type=int, default=5)
     windows.add_argument("--out")
 
+    impact = commands.add_parser("estimate-impact", help="Translate benchmark driving-time differences into an explicit cost scenario.")
+    impact.add_argument("--report", required=True, help="Single-route or batch benchmark JSON.")
+    impact.add_argument("--baseline-method", required=True, choices=METHODS)
+    impact.add_argument("--candidate-method", required=True, choices=METHODS)
+    impact.add_argument("--currency", required=True)
+    impact.add_argument("--avoidable-cost-per-drive-hour", required=True, type=float)
+    impact.add_argument("--runs-per-period", type=int)
+    impact.add_argument("--scoring", choices=["auto", "objective", "reference"], default="auto")
+    impact.add_argument("--out")
+
     bench = commands.add_parser("benchmark", help="Optimize and evaluate supplied directed matrices.")
     bench.add_argument("--manifest", required=True)
     bench.add_argument("--matrix", required=True)
@@ -229,6 +239,15 @@ def main(argv=None) -> int:
                                       TravelMatrix.from_dict(read_json(args.matrix)),
                                       assumed_service_seconds=args.assumed_service_seconds,
                                       time_limit_seconds=args.time_limit_seconds)
+        elif args.command == "estimate-impact":
+            from src.routing.impact import estimate_impact
+            report = read_json(args.report)
+            if not isinstance(report, dict):
+                raise ValueError("Expected a single-route or batch benchmark JSON object.")
+            data = estimate_impact(report.get("routes", [report]), baseline_method=args.baseline_method,
+                                   candidate_method=args.candidate_method, currency=args.currency,
+                                   avoidable_cost_per_drive_hour=args.avoidable_cost_per_drive_hour,
+                                   runs_per_period=args.runs_per_period, scoring=args.scoring)
         elif args.command == "benchmark":
             data = _run_case(args.manifest, args.matrix, args.reference_matrix, args)
         else:

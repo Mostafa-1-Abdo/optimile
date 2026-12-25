@@ -173,6 +173,16 @@ python -m src.localization solve-time-windows --manifest workspace/localization/
 
 This is separate from the unconstrained benchmark and V1 PPO. Missing planned service may only be replaced by an explicitly declared `--assumed-service-seconds`; unknown window bounds are rejected. It minimizes matrix-based drive time subject to service-start windows, with waiting allowed; a conservative millisecond representation and an independent schedule check guard against accepting late routes. A returned `no_solution_found` is not a proof of infeasibility. It is a time-limited heuristic, does not handle multi-vehicle allocation or live traffic, and is not a claim of measured performance.
 
+### Business impact scenario (not a realized savings claim)
+
+After evaluating the same routes with two methods, calculate the value of the modeled difference in driving time using an explicitly provided *avoidable* operating cost per driving hour. For example, assign a rate using company figures (not an assumed fuel price):
+
+```bash
+python -m src.localization estimate-impact --report workspace/localization/amazon_benchmark.json --baseline-method nearest_neighbor --candidate-method ppo --currency EGP --avoidable-cost-per-drive-hour YOUR_RATE --out workspace/localization/impact.json
+```
+
+Replace `YOUR_RATE` with a nonnegative numeric rate justified by the operator. The report uses the same reference matrix for both candidate and baseline if available; otherwise it uses the objective estimates. Pass `--scoring reference` to require independent reference scores. It separates cohorts by dataset split and matrix provenance, preserves negative estimated savings, and shows both totals and the average scenario per route. Optional `--runs-per-period N` extrapolates the average for a single cohort only; the operator must justify representativeness and volume. Fixed salaries, fuel per kilometer, penalties, loading costs and genuine profit are not inferred by this time-only model. Never describe results on estimated or fixture costs as confirmed savings.
+
 ## 4. Stage data for future supervised training
 
 This is an interchange/staging step; no model is trained and no V1 artifact is overwritten. Prepare a JSON case index. Each item requires a normalized `manifest` path and optionally **either** a complete `matrix` or a sparse `legs` CSV. Paths are relative to the index.

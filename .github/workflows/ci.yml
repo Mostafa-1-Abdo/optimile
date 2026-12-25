@@ -96,4 +96,5 @@ jobs:
           python -m unittest discover -s tests -p "test_bulk.py" -v
           python -m unittest discover -s tests -p "test_road_batch.py" -v
           python -m unittest discover -s tests -p "test_time_windows.py" -v
+          python -m unittest discover -s tests -p "test_impact.py" -v
           python -m src.localization benchmark-batch --cases examples/localization/fixture_cases.json --methods exact ortools
