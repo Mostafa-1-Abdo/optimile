@@ -123,6 +123,45 @@ class DynamicTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Only a remaining"):
             apply(self.state,self.result,{"kind":"cancel","stop_id":first["stop_id"]},self.graph,None)
 
+    def test_completion_consumes_road_leg_without_replanning_or_model_calls(self):
+        self.result=plan(self.state,self.graph,None)
+        original=self.result
+        card=original["fleet"][0]
+        first,second=card["schedule"]
+        path=original["map"]["paths"][0]
+        cut=path["stop_path_indices"][0]["path_index"]
+        with patch("src.simulation.dynamic.plan",side_effect=AssertionError("Completion must not replan")):
+            self.update({"kind":"complete","vehicle":"Vehicle 1"})
+        self.assertEqual(self.result["fleet"][0]["schedule"],[second])
+        self.assertEqual(self.result["fleet"][0]["finish_seconds"],card["finish_seconds"])
+        self.assertAlmostEqual(self.result["metrics"]["remaining_drive_seconds"],second["drive_seconds"])
+        self.assertAlmostEqual(self.result["metrics"]["remaining_duration_seconds"],second["departure_seconds"]-first["departure_seconds"])
+        self.assertEqual(self.result["map"]["paths"][0]["path"],path["path"][cut:])
+        self.assertEqual(self.result["map"]["paths"][0]["stop_path_indices"][0]["path_index"],path["stop_path_indices"][1]["path_index"]-cut)
+        self.assertEqual(len(original["pending"]),2)
+        with patch("src.simulation.dynamic.plan",side_effect=AssertionError("Completion must not replan")):
+            self.update({"kind":"complete","vehicle":"Vehicle 1"})
+        self.assertEqual(self.result["metrics"]["pending"],0)
+        self.assertEqual(self.result["metrics"]["active_vehicles"],0)
+        self.assertEqual(self.result["metrics"]["remaining_duration_seconds"],0)
+        self.assertEqual(self.result["map"]["paths"],[])
+        self.assertEqual(self.result["routes"],[])
+
+    def test_completion_of_one_vehicle_leaves_other_vehicle_unchanged(self):
+        m=fixture_manifest()
+        self.state=start(dispatch_seed(m,[2000,2000],[
+            ("Vehicle 1",[m.depot.node_id,"a"],"#000"),
+            ("Vehicle 2",[m.depot.node_id,"b"],"#fff")],False))
+        self.result=plan(self.state,self.graph,None)
+        other=self.result["fleet"][1]
+        path=next(p for p in self.result["map"]["paths"] if p["vehicle"]=="Vehicle 2")
+        with patch("src.simulation.dynamic.plan",side_effect=AssertionError("Completion must not replan")):
+            self.update({"kind":"complete","vehicle":"Vehicle 1"})
+        self.assertEqual(self.result["fleet"][1],other)
+        self.assertEqual(self.result["map"]["paths"],[path])
+        self.assertEqual(self.result["metrics"]["remaining_drive_seconds"],other["drive_seconds"])
+        self.assertEqual(self.result["metrics"]["active_vehicles"],1)
+
     def test_live_closures_allow_feasible_open_route_and_keep_numbering(self):
         from datetime import datetime, timezone
         from src.simulation.map_paths import planning_road_costs

@@ -151,7 +151,9 @@ def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None):
                         # A cached snapshot is usable for first planning, but a
                         # failed forced/automatic refresh must not report fresh data.
                         raise ValueError(control["error"])
-                state, result = dynamic.apply(item["state"], item["result"], event, load_graph(), artifact_dir(), live)
+                # A checkpoint consumes an already-planned leg; no graph or model load.
+                graph = None if event["kind"] == "complete" else load_graph()
+                state, result = dynamic.apply(item["state"], item["result"], event, graph, artifact_dir(), live)
             except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
                 # A rejected event must not silently lose orders or mutate the prior plan.
                 if auto_tick:

@@ -177,7 +177,7 @@ window.DynamicDispatch = (() => {
     q("dynamic-event-log").textContent = message;
     notice(message, error);
   }
-  function render(data) {
+  function render(data, preserveView = false) {
     session = data;
     nextAutoAt =
       Date.now() + Math.max(0, data.next_refresh_seconds || 0) * 1000;
@@ -320,7 +320,7 @@ window.DynamicDispatch = (() => {
     for (const row of data.history || []) {
       const tr = el("tr");
       for (const x of [
-        "—",
+        row.order ?? "—",
         row.vehicle,
         row.stop_id,
         String(row.packages),
@@ -345,7 +345,7 @@ window.DynamicDispatch = (() => {
       rows.append(tr);
     }
     DispatchMap.configureCoverage(catalog?.routing_bounds, true);
-    DispatchMap.render(data, false, false);
+    DispatchMap.render(data, false, false, preserveView);
     if (orderPoint) DispatchMap.showPickedPoint(orderPoint.lat, orderPoint.lng);
     vehicleControls();
   }
@@ -387,7 +387,9 @@ window.DynamicDispatch = (() => {
     notice(
       trafficUpdate
         ? "Refreshing live traffic…"
-        : "Replanning remaining deliveries…",
+        : event.kind === "complete"
+          ? "Completing delivery…"
+          : "Replanning remaining deliveries…",
     );
     try {
       const data = await api(
@@ -406,7 +408,7 @@ window.DynamicDispatch = (() => {
         trafficControls();
         notice("Live traffic monitoring active.");
       } else {
-        render(data);
+        render(data, event.kind === "complete");
         eventLog(
           trafficUpdate && data.traffic.source === "tomtom"
             ? message +

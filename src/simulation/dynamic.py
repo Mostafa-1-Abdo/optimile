@@ -168,13 +168,14 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
         by_stop = {s.stop_id: s for s in planned.stops}
         idx = {k:i for i,k in enumerate(m.node_ids)}
         delta = sum(float(additional[idx[a],idx[b]]) for a,b in zip(order,order[1:]))
-        for number, row in enumerate(schedule["stops"], v["completed"] + 1):
+        for number, (origin, row) in enumerate(zip(order, schedule["stops"]), v["completed"] + 1):
             sid = row["stop_id"]
             stop = by_stop[sid]
             original = state["orders"][sid]["stop"]
             record = {**row, **{k: row[k] + ready for k in (
                 "arrival_seconds", "service_start_seconds", "departure_seconds")}, "order": number,
                       "vehicle": vehicle, "color": v["color"], "packages": stop.packages,
+                      "traffic_delay_seconds": float(additional[idx[origin], idx[sid]]),
                       "volume_cm3": stop.volume_cm3, "has_time_window": original.has_time_window,
                       "tw_start_h": original.tw_start_h, "tw_end_h": original.tw_end_h}
             rows.append(record)
@@ -223,6 +224,79 @@ def plan(state, graph, artifacts, *, previous=None, stabilize=False):
                         "traffic_delay_seconds": delay}}
 
 
+
+def advance_checkpoint(draft, previous, vehicle, row):
+    """Consume the already-planned next leg, without rerunning the optimizer.
+
+    Completion explicitly follows the estimated schedule. New deliveries,
+    cancellations, or fresh traffic still invoke the full constraint solver.
+    """
+    result = deepcopy(previous)
+    v = draft["fleet"][vehicle]
+    sid = row["stop_id"]
+    card = next(c for c in result["fleet"] if c["vehicle"] == vehicle)
+    origin_id = card["sequence"][0]
+    remaining = card["schedule"][1:]
+    card.update(
+        pending=len(remaining), completed=v["completed"], ready_seconds=v["ready_seconds"],
+        available_cm3=max(0., math.floor(v["capacity_cm3"]) - remaining_volume(draft, vehicle)),
+        sequence=[origin_id, *card["sequence"][2:]], schedule=remaining,
+        drive_seconds=math.fsum(r["drive_seconds"] for r in remaining),
+        finish_seconds=remaining[-1]["departure_seconds"] if remaining else v["ready_seconds"],
+    )
+    result["pending"] = [r for r in result["pending"] if r["stop_id"] != sid]
+    result["completed"].append(sid)
+    stop = draft["orders"][sid]["stop"]
+    result["history"].append({"stop_id": sid, "vehicle": vehicle, "packages": stop.packages,
+                              "status": "completed", "checkpoint_seconds": row["departure_seconds"],
+                              "order": row["order"]})
+    points = []
+    for point in result["stops"]:
+        if point["id"] == origin_id:
+            points.append({**point, "lat": v["lat"], "lng": v["lng"]})
+        elif point["id"] == sid:
+            points.append({"id": sid, "lat": stop.lat, "lng": stop.lng, "completed": True,
+                           "vehicle": vehicle, "packages": stop.packages, "order": row["order"]})
+        else:
+            points.append(point)
+    result["stops"] = points
+    result["routes"] = [
+        {**r, "sequence": card["sequence"]} if r["vehicle"] == vehicle else r
+        for r in result["routes"] if r["vehicle"] != vehicle or remaining
+    ]
+    paths = []
+    for path in result["map"]["paths"]:
+        if path["vehicle"] != vehicle:
+            paths.append(path)
+            continue
+        if not remaining:
+            continue
+        # A planned road polyline stores each stop's boundary index. Slice it
+        # exactly at the completed checkpoint, retaining all remaining geometry.
+        boundaries = path["stop_path_indices"]
+        if not boundaries or boundaries[0]["stop_id"] != sid:
+            raise RuntimeError("Planned road geometry does not match the completed stop.")
+        cut = boundaries[0]["path_index"]
+        tail = path["path"][cut:]
+        if len(tail) > 1:
+            paths.append({**path, "path": tail, "stop_path_indices": [
+                {**b, "path_index": b["path_index"] - cut} for b in boundaries[1:]
+            ]})
+    result["map"]["paths"] = paths
+    cards = result["fleet"]
+    pending = result["pending"]
+    result["metrics"] = {
+        "remaining_duration_seconds": math.fsum(c["finish_seconds"] - c["ready_seconds"] for c in cards),
+        "remaining_drive_seconds": math.fsum(c["drive_seconds"] for c in cards),
+        "remaining_service_seconds": math.fsum(r["service_seconds"] for r in pending),
+        "finish_seconds": max(c["finish_seconds"] for c in cards),
+        "pending": len(pending), "active_vehicles": len(result["routes"]), "fleet_size": len(cards),
+        "traffic_delay_seconds": math.fsum(r["traffic_delay_seconds"] for r in pending),
+    }
+    result["revision"] = draft["revision"]
+    return result
+
+
 def apply(state, previous, event, graph, artifacts, live_snapshot=None):
     """Atomic updates. Caller stores the resulting state only after success."""
     draft = deepcopy(state)
@@ -242,6 +316,8 @@ def apply(state, previous, event, graph, artifacts, live_snapshot=None):
         v = draft["fleet"][vehicle]
         v.update(lat=o["stop"].lat, lng=o["stop"].lng, ready_seconds=row["departure_seconds"],
                  completed=v["completed"] + 1)
+        draft["revision"] += 1
+        return draft, advance_checkpoint(draft, previous, vehicle, row)
     elif kind == "cancel":
         o = draft["orders"].get(event.get("stop_id"))
         if not o or o["status"] != "pending":
