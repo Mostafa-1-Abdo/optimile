@@ -317,6 +317,57 @@ class DynamicTests(unittest.TestCase):
 
 
 class SharedTrafficCacheTests(unittest.TestCase):
+    def test_hosted_budget_refuses_manual_and_survives_restarts(self):
+        from datetime import datetime, timezone
+        from pathlib import Path
+        import json
+        import tempfile
+        from src.simulation.traffic import LiveTrafficCache, TrafficCooldown
+        now=[datetime(2026,12,25,tzinfo=timezone.utc).timestamp()]
+        snapshot={"source":"tomtom","sampled_at":datetime.now(timezone.utc).isoformat()}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{
+            "OPTIMILE_TOMTOM_KEY":"fake-secret",
+            "OPTIMILE_PUBLIC_DEMO":"1","OPTIMILE_PUBLIC_LIVE_TRAFFIC":"1",
+            "OPTIMILE_TRAFFIC_BUDGET_PATH":str(Path(tmp)/"budget.json")
+        }), patch("src.simulation.traffic.fetch_tomtom",return_value=snapshot) as fetch:
+            def new_cache():
+                cache=LiveTrafficCache(clock=lambda:now[0],wall_clock=lambda:now[0])
+                cache.cap=16
+                return cache
+            first=new_cache()
+            self.assertTrue(first.available())
+            self.assertFalse(first.status()["manual_refresh_allowed"])
+            self.assertIs(first.get(graph_fixture())[0],snapshot)
+            self.assertEqual(fetch.call_count,1)
+            with self.assertRaises(TrafficCooldown):
+                first.get(graph_fixture(),force=True)
+            second=new_cache()
+            self.assertIsNone(second.get(graph_fixture())[0])
+            self.assertEqual(second.status()["next_refresh_seconds"],600)
+            now[0]+=599
+            self.assertIsNone(second.get(graph_fixture())[0])
+            self.assertEqual(fetch.call_count,1)
+            now[0]+=1
+            self.assertIs(second.get(graph_fixture())[0],snapshot)
+            self.assertEqual(fetch.call_count,2)
+            third=new_cache()
+            now[0]+=600
+            self.assertIsNone(third.get(graph_fixture())[0])
+            self.assertTrue(third.status()["quota_exhausted"])
+            self.assertEqual(fetch.call_count,2)
+            ledger=Path(tmp)/"budget.json"
+            self.assertEqual(set(json.loads(ledger.read_text())),{"month","used","last_attempt"})
+            self.assertNotIn("fake-secret",ledger.read_text())
+            ledger.write_text("invalid")
+            self.assertIsNone(third.get(graph_fixture())[0])
+            self.assertEqual(fetch.call_count,2)
+
+    def test_hosted_traffic_requires_explicit_persistent_path(self):
+        from src.simulation.traffic import LiveTrafficCache
+        with patch.dict(os.environ,{"OPTIMILE_PUBLIC_DEMO":"1","OPTIMILE_PUBLIC_LIVE_TRAFFIC":"1",
+                                   "OPTIMILE_TOMTOM_KEY":"fake","OPTIMILE_TRAFFIC_BUDGET_PATH":"/not-a-real-ledger/budget.json"}):
+            self.assertFalse(LiveTrafficCache().available())
+
     def test_cache_reuses_snapshots_and_enforces_manual_cooldown(self):
         from datetime import datetime, timezone
         from src.simulation.traffic import LiveTrafficCache, TrafficCooldown

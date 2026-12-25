@@ -9,6 +9,9 @@ from __future__ import annotations
 import math
 import logging
 import os
+import json
+import tempfile
+from pathlib import Path
 from datetime import datetime, timezone
 
 import numpy as np
@@ -192,17 +195,18 @@ class TrafficCooldown(ValueError):
 
 
 class LiveTrafficCache:
-    """One process-wide snapshot for planning and active dispatches.
+    """Process-wide traffic snapshots, with a durable budget on public hosts.
 
-    Calls occur only from active product requests. An automatic request reuses
-    a successful or failed attempt for ten minutes; manual refresh may bypass
-    that interval, but never the one-minute cooldown or free-pilot cap.
+    Hosted operation requires explicitly enabled live mode, a server-only key
+    and a writable persistent ledger. We persist only counts/timestamps, not
+    provider responses or API credentials. Local manual refresh remains intact.
     """
 
-    def __init__(self, clock=None):
+    def __init__(self, clock=None, wall_clock=None):
         from threading import RLock
-        from time import monotonic
+        from time import monotonic, time
         self.clock = clock or monotonic
+        self.wall_clock = wall_clock or time
         self.lock = RLock()
         self.last_attempt = -1e12
         self.last_success = -1e12
@@ -214,53 +218,141 @@ class LiveTrafficCache:
         self.cooldown = 60
         self.cap = 960
 
+    def hosted(self):
+        return os.environ.get("OPTIMILE_PUBLIC_DEMO", "").strip() == "1"
+
+    def _ledger_path(self):
+        raw = os.environ.get("OPTIMILE_TRAFFIC_BUDGET_PATH", "").strip()
+        path = Path(raw) if raw else None
+        if (path is None or not path.is_absolute() or not path.parent.is_dir()
+                or not os.access(path.parent, os.W_OK)):
+            return None
+        return path
+
     def available(self):
-        return os.environ.get("OPTIMILE_PUBLIC_DEMO", "").strip() != "1" and bool(os.environ.get("OPTIMILE_TOMTOM_KEY", "").strip())
+        key = bool(os.environ.get("OPTIMILE_TOMTOM_KEY", "").strip())
+        if not self.hosted():
+            return key
+        return (key and os.environ.get("OPTIMILE_PUBLIC_LIVE_TRAFFIC", "").strip() == "1"
+                and self._ledger_path() is not None)
 
     def _month(self):
         month = datetime.now(timezone.utc).strftime("%Y-%m")
         if self.month != month:
             self.month, self.used = month, 0
 
+    def _read_ledger(self):
+        path = self._ledger_path()
+        if path is None:
+            raise ValueError("Hosted traffic requires persistent budget storage.")
+        month = datetime.fromtimestamp(self.wall_clock(), timezone.utc).strftime("%Y-%m")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {"month": month, "used": 0, "last_attempt": 0.0}
+        if (not isinstance(data, dict) or type(data.get("used")) is not int or data["used"] < 0
+                or not isinstance(data.get("month"), str)
+                or not isinstance(data.get("last_attempt"), (int, float))
+                or not math.isfinite(data["last_attempt"]) or data["last_attempt"] < 0):
+            raise ValueError("Hosted traffic budget record is invalid.")
+        if data["month"] != month:
+            data = {**data, "month": month, "used": 0}
+        return data
+
+    def _write_ledger(self, data):
+        path = self._ledger_path()
+        if path is None:
+            raise ValueError("Hosted traffic requires persistent budget storage.")
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+                temp = Path(f.name)
+                json.dump(data, f, separators=(",", ":"))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp, path)
+        finally:
+            if temp is not None and temp.exists():
+                temp.unlink()
+
     def status(self):
         with self.lock:
-            self._month()
-            now = self.clock()
             available = self.available()
-            exhausted = self.used + SAMPLE_BUDGET > self.cap
+            hosted = self.hosted()
+            error = self.error
+            exhausted = False
+            next_refresh = manual = None
+            if hosted:
+                if available:
+                    try:
+                        data = self._read_ledger()
+                        exhausted = data["used"] + SAMPLE_BUDGET > self.cap
+                        if not exhausted:
+                            next_refresh = max(0, math.ceil(data["last_attempt"] + self.interval - self.wall_clock()))
+                    except (ValueError, OSError, TypeError):
+                        exhausted = True
+                        error = "Hosted traffic budget is unavailable; using static estimates."
+                elif os.environ.get("OPTIMILE_PUBLIC_LIVE_TRAFFIC", "").strip() == "1":
+                    error = "Hosted traffic requires a server key and persistent budget storage."
+            else:
+                self._month()
+                now = self.clock()
+                exhausted = self.used + SAMPLE_BUDGET > self.cap
+                if available:
+                    next_refresh = max(0, math.ceil(self.last_attempt + self.interval - now)) if not exhausted else None
+                    manual = max(0, math.ceil(self.last_attempt + self.cooldown - now))
             return {
-                "available": available,
-                "auto_enabled": available and not exhausted,
-                "next_refresh_seconds": max(0, math.ceil(self.last_attempt + self.interval - now)) if available and not exhausted else None,
-                "manual_refresh_seconds": max(0, math.ceil(self.last_attempt + self.cooldown - now)) if available else None,
+                "available": available, "auto_enabled": available and not exhausted,
+                "next_refresh_seconds": next_refresh, "manual_refresh_seconds": manual,
+                "manual_refresh_allowed": not hosted,
                 "status_at": datetime.now(timezone.utc).isoformat(),
-                "error": self.error,
-                "quota_exhausted": exhausted,
+                "error": error, "quota_exhausted": exhausted,
             }
 
     def get(self, graph, *, force=False):
         with self.lock:
             if not self.available():
                 return None, self.status()
-            self._month()
             now = self.clock()
             if self.snapshot is not None and now - self.last_success > 900:
                 self.snapshot = None
-            if force and now - self.last_attempt < self.cooldown:
-                raise TrafficCooldown("Wait one minute before refreshing live traffic.")
-            if not force and now - self.last_attempt < self.interval:
-                return self.snapshot, self.status()
-            if self.used + SAMPLE_BUDGET > self.cap:
-                self.error = "Local free-pilot traffic request limit reached this month."
-                return self.snapshot, self.status()
+            if self.hosted():
+                if force:
+                    raise TrafficCooldown("The hosted demo refreshes automatically every ten minutes.")
+                try:
+                    data = self._read_ledger()
+                    if data["used"] + SAMPLE_BUDGET > self.cap:
+                        self.error = "Hosted free-pilot traffic request limit reached this month."
+                        return self.snapshot, self.status()
+                    if self.wall_clock() - data["last_attempt"] < self.interval:
+                        if self.snapshot is None:
+                            self.error = "Waiting for the next shared traffic refresh."
+                        return self.snapshot, self.status()
+                    # Reserve the maximum number of probes BEFORE any calls.
+                    # A failed fetch or container restart cannot refund budget.
+                    data["used"] += SAMPLE_BUDGET
+                    data["last_attempt"] = self.wall_clock()
+                    self._write_ledger(data)
+                except (ValueError, OSError, TypeError):
+                    self.error = "Hosted traffic budget is unavailable; using static estimates."
+                    return None, self.status()
+            else:
+                self._month()
+                if force and now - self.last_attempt < self.cooldown:
+                    raise TrafficCooldown("Wait one minute before refreshing live traffic.")
+                if not force and now - self.last_attempt < self.interval:
+                    return self.snapshot, self.status()
+                if self.used + SAMPLE_BUDGET > self.cap:
+                    self.error = "Local free-pilot traffic request limit reached this month."
+                    return self.snapshot, self.status()
+                self.used += SAMPLE_BUDGET
             self.last_attempt = now
-            self.used += SAMPLE_BUDGET
             try:
                 self.snapshot = fetch_tomtom(graph)
                 self.last_success = self.clock()
                 self.error = None
             except (ValueError, RuntimeError, OSError) as exc:
-                # Keep a still-fresh successful sample, never claim a failed
+                # Keep still-fresh successful data but never claim a failed
                 # request yielded new observations. No hot-loop retries.
                 self.error = str(exc)
             return self.snapshot, self.status()

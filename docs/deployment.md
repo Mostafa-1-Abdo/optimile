@@ -19,14 +19,23 @@ public HTTPS download of the original owner-provided V2 ZIP.
 
 Environment:
 - `OPTIMILE_PUBLIC_DEMO=1`: restrict public demo to one concurrent planning
-  request, disable raw inference and the TomTom key, and label the UI.
+  request, disable raw inference and direct traffic access by default, and label the UI.
 - `OPTIMILE_DEMO_BUNDLE_URL`: direct HTTPS download for the original V2 local bundle.
 - `OPTIMILE_DEMO_BUNDLE_SHA256`: `d6826d18b3b7f2cb7279d04c348a8fb877aa960c1bcf9b3dbda5cfa8306e522b`.
 - Health check: `/ready` confirms model and road/demo data presence.
 - Server listens on the host's `PORT` (default 8000), with one worker.
 
-Do not configure a private TomTom API key on the public demo. Personal local
-installations still support it. Public demo visitors should use fictional data
+Hosted live traffic is optional. To enable it, add a dedicated free-tier TomTom
+key as a **sealed, server-only variable** `OPTIMILE_TOMTOM_KEY`, set
+`OPTIMILE_PUBLIC_LIVE_TRAFFIC=1`, and mount a small persistent volume at
+`/var/lib/optimile-traffic` with
+`OPTIMILE_TRAFFIC_BUDGET_PATH=/var/lib/optimile-traffic/budget.json`.
+Without all three, the demo stays on static estimates. Manual refresh is
+disabled on hosted demos; all visitors share at most one set of eight probes
+per ten minutes and a persistent 960-probe cap per UTC month. Only timestamps
+and counts are written to disk, not provider data or credentials. Reserving
+budget before requests prevents restarts and failed calls from refunding quota.
+The provider's own free-account safeguards remain essential. Local behavior is unchanged. Public demo visitors should use fictional data
 only; there is no login, durable database, or production-grade tenant isolation.
 Active dispatches are volatile and may reset after restart/sleep. The OSM
 cartography is attributed to OpenStreetMap contributors under ODbL 1.0;

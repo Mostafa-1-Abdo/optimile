@@ -104,7 +104,7 @@ window.DynamicDispatch = (() => {
       busy ||
       !session.live_available ||
       (!session.metrics.pending && !session.auto_live && !live);
-    q("dynamic-live").hidden = !session.auto_live && !live;
+    q("dynamic-live").hidden = (!session.auto_live && !live) || session.traffic_control?.manual_refresh_allowed === false;
     const manualWait = Math.max(
       0,
       Math.ceil((nextManualAt - Date.now()) / 1000),
@@ -132,7 +132,7 @@ window.DynamicDispatch = (() => {
           new Date(session.traffic.sampled_at).toLocaleTimeString(),
       );
       if (age > 900000)
-        pieces.push("Snapshot expired — refresh before replanning.");
+        pieces.push(session.traffic_control?.manual_refresh_allowed === false ? "Snapshot expired — waiting for automatic update." : "Snapshot expired — refresh before replanning.");
       else if (session.auto_live && session.metrics.pending) {
         const seconds = Math.max(
           0,

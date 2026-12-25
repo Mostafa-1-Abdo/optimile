@@ -1054,7 +1054,7 @@ function plannerTrafficControls() {
   const active = Boolean(
     plannerRequest && last?.status === "feasible" && control?.available,
   );
-  button.hidden = !active;
+  button.hidden = !active || control?.manual_refresh_allowed === false;
   const seconds = Math.max(0, Math.ceil((plannerManualAt - Date.now()) / 1000));
   button.disabled =
     isSolving || !active || control?.quota_exhausted || seconds > 0;
