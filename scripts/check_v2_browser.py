@@ -107,16 +107,36 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             shot("00_initial_preview.png")
             page.evaluate("""() => {
               window.routeStates = [];
+              window.routeStateTimes = [];
               const map = document.getElementById("map-wrap");
-              new MutationObserver(() => window.routeStates.push(map.dataset.routeState))
-                .observe(map, {attributes:true, attributeFilter:["data-route-state"]});
+              new MutationObserver(() => {
+                window.routeStates.push(map.dataset.routeState);
+                window.routeStateTimes.push([map.dataset.routeState, performance.now()]);
+              }).observe(map, {attributes:true, attributeFilter:["data-route-state"]});
             }""")
             page.locator("#run").click()
             solved()
+            page.wait_for_function("""() => {
+              const count = document.querySelectorAll(".map-pin.stop-pin[data-order]").length;
+              return count > 0 && count < 25 &&
+                document.getElementById("map-wrap").dataset.routeState === "animating";
+            }""")
+            assert page.locator(".unassigned-pin").count() > 0
+            assert page.evaluate("""() => {
+              const byVehicle = {};
+              for (const pin of document.querySelectorAll(".map-pin.stop-pin[data-order]"))
+                (byVehicle[pin.dataset.vehicle] ||= []).push(Number(pin.dataset.order));
+              return Object.values(byVehicle).every(orders => orders.sort((a,b)=>a-b).every((n,i)=>n===i+1));
+            }""")
+            shot("00b_routes_in_progress.png")
             page.wait_for_function(
                 "document.getElementById('map-wrap').dataset.routeState === 'complete'"
             )
             assert "animating" in page.evaluate("window.routeStates")
+            times = page.evaluate("window.routeStateTimes")
+            started = next(t for state, t in times if state == "animating")
+            completed = next(t for state, t in times if state == "complete" and t > started)
+            assert completed - started >= 2700, (started, completed)
             assert page.locator(".unassigned-pin").count() == 0
             assert page.locator("#metric-total").inner_text() != "—"
             assert page.locator("#metric-service").inner_text() != "—"
@@ -185,6 +205,27 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
                 page.locator(f"#vehicle-capacity-{i}").fill(str(value))
             page.locator("#run").click()
             solved()
+            page.wait_for_function("""() => {
+              const marks = [...document.querySelectorAll(".map-pin.stop-pin[data-order]")];
+              return new Set(marks.map(m => m.dataset.vehicle)).size >= 2 &&
+                marks.length < 25 && document.getElementById("map-wrap").dataset.routeState === "animating";
+            }""")
+            assert page.evaluate("""() => {
+              const byVehicle = {};
+              for (const pin of document.querySelectorAll(".map-pin.stop-pin[data-order]"))
+                (byVehicle[pin.dataset.vehicle] ||= []).push(Number(pin.dataset.order));
+              return Object.values(byVehicle).every(orders => orders.sort((a,b)=>a-b).every((n,i)=>n===i+1));
+            }""")
+            assert page.evaluate("""() => document.getElementById("map-wrap").getBoundingClientRect().top >= document.querySelector(".topbar").getBoundingClientRect().bottom - 2""")
+            shot("02_multi_routes_in_progress.png")
+            page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'complete'")
+            assert page.locator("#replay-routes").is_visible()
+            # An intentional replay is available even with reduced motion selected.
+            page.emulate_media(reduced_motion="reduce")
+            page.locator("#replay-routes").click()
+            page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'animating'")
+            page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'complete'")
+            page.emulate_media(reduced_motion="no-preference")
             assert page.locator("#vehicle-cards .vehicle-card").count() >= 2
             page.locator("#vehicle-filter").select_option("Vehicle 1")
             assert "/" in page.locator("#visible-stops").inner_text()
@@ -216,11 +257,22 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.set_viewport_size({"width": 1366, "height": 768})
             page.evaluate("window.scrollTo(0,0)")
             page.wait_for_timeout(350)
+            def logo_fits():
+                return page.evaluate("""() => {
+                    const img = document.getElementById("brand-logo");
+                    const a = img.getBoundingClientRect(), b = img.closest(".brand").getBoundingClientRect();
+                    return img.complete && img.naturalWidth === 800 && !!getComputedStyle(img).clipPath &&
+                      a.top + a.height * 58/450 >= b.top - 1 &&
+                      a.top + a.height * 334/450 <= b.bottom + 1 &&
+                      getComputedStyle(document.querySelector(".topbar")).borderBottomColor !== "rgba(0, 0, 0, 0)";
+                }""")
+            assert logo_fits()
             if screenshot_dir:
                 page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_dark.png"))
             dark_box = page.locator("#map-wrap").bounding_box()
             page.locator("#theme").click()
             page.wait_for_timeout(400)
+            assert logo_fits()
             light_box = page.locator("#map-wrap").bounding_box()
             assert abs(dark_box["width"] - light_box["width"]) < 2, (dark_box, light_box)
             assert abs(dark_box["height"] - light_box["height"]) < 2, (dark_box, light_box)
@@ -340,6 +392,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.set_viewport_size({"width": 390, "height": 844})
             page.wait_for_timeout(300)
             assert page.evaluate("document.documentElement.scrollWidth-innerWidth") == 0
+            assert logo_fits()
             shot("06_mobile.png")
             # Actual research page is separately served, not a hidden product tab.
             page.goto(address + "/research")

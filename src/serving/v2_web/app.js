@@ -923,8 +923,6 @@ q("plan-form").onsubmit = async (e) => {
     );
     if (ticket !== requestGeneration) return;
     renderPlan(result, true);
-    if (innerWidth <= 700)
-      q("map-wrap").scrollIntoView({ behavior: "smooth", block: "center" });
     notice(
       result.status === "feasible"
         ? custom || manual

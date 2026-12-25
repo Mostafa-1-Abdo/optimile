@@ -34,6 +34,7 @@ def route_lines(graph, manifest, sequences, *, max_background_edges=12000):
         if any(node not in by_id for node in order):
             raise ValueError("Route contains unknown nodes.")
         poly = []
+        stop_path_indices = []
         for a, b in zip(order, order[1:]):
             start, end = int(by_id[a]), int(by_id[b])
             if start not in predecessors:
@@ -53,8 +54,14 @@ def route_lines(graph, manifest, sequences, *, max_background_edges=12000):
                 seq.append(cur)
             points = coords[list(reversed(seq)), ::-1].tolist()
             poly.extend(points if not poly else points[1:])
+            # Keep actual road-path boundaries for each delivery. Repeated
+            # snapped nodes legitimately share an index.
+            stop_path_indices.append({"stop_id": b, "path_index": len(poly) - 1})
         if len(poly) > 1:
-            paths.append({"vehicle": label, "color": color, "path": poly})
+            paths.append({
+                "vehicle": label, "color": color, "path": poly,
+                "stop_path_indices": stop_path_indices,
+            })
     all_points = (
         np.array([p for r in paths for p in r["path"]]) if paths else positions[:, ::-1]
     )

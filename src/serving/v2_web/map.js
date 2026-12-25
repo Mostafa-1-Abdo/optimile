@@ -95,6 +95,10 @@ window.DispatchMap = (() => {
     q("street-map").onclick = () => setMode("street");
     q("offline-map").onclick = () => setMode("offline");
     q("fit").onclick = fit;
+    q("replay-routes").onclick = () => {
+      bringMapIntoView();
+      draw(true, true);
+    };
     map.on("zoomend moveend", drawLabels);
     fetch("/api/v2/basemap")
       .then((r) => {
@@ -350,6 +354,8 @@ window.DispatchMap = (() => {
         ? "map-pin stop-pin"
         : "map-pin unassigned-pin";
     icon.textContent = p.depot ? "D" : String(p.order ?? "");
+    icon.dataset.vehicle = p.vehicle || "";
+    icon.dataset.order = String(p.order ?? "");
     icon.style.setProperty("--pin", p.depot ? "#141414" : colorFor(p));
     const m = L.marker([p.lat, p.lng], {
       icon: L.divIcon({
@@ -371,7 +377,7 @@ window.DispatchMap = (() => {
     if (animationFrame !== null) cancelAnimationFrame(animationFrame);
     animationFrame = null;
   }
-  function draw(animate = false) {
+  function draw(animate = false, forceMotion = false) {
     cancelAnimation();
     if (!activeData) return;
     const data = activeData;
@@ -382,12 +388,38 @@ window.DispatchMap = (() => {
       (p) => Number.isFinite(p.lat) && Number.isFinite(p.lng),
     );
     const animated = [];
+    const pendingIds = new Set();
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    for (const route of data.map?.paths || []) {
-      if (selectedVehicle && route.vehicle !== selectedVehicle) continue;
+    const visiblePaths = (data.map?.paths || []).filter(
+      (route) => !selectedVehicle || route.vehicle === selectedVehicle,
+    );
+    const routeOrders = new Map(
+      data.routes.map((r) => [r.vehicle, r.sequence.slice(1)]),
+    );
+    const validBoundaries = (route) => {
+      const boundaries = route.stop_path_indices;
+      const expected = routeOrders.get(route.vehicle);
+      return (
+        Array.isArray(boundaries) &&
+        expected?.length === boundaries.length &&
+        boundaries.length > 0 &&
+        boundaries.every(
+          (stop, i) =>
+            stop.stop_id === expected[i] &&
+            Number.isInteger(stop.path_index) &&
+            stop.path_index >= (i ? boundaries[i - 1].path_index : 0) &&
+            stop.path_index < route.path.length,
+        ) &&
+        boundaries.at(-1).path_index === route.path.length - 1
+      );
+    };
+    const canReplay =
+      data.status === "feasible" && visiblePaths.some(validBoundaries);
+    for (const route of visiblePaths) {
       const line = asLatLng(route.path);
       if (line.length < 2) continue;
-      const animatedRoute = animate && !reduce;
+      const animatedRoute =
+        animate && (!reduce || forceMotion) && validBoundaries(route);
       const initial = animatedRoute ? [line[0]] : line;
       const border = L.polyline(initial, {
         color: "#171717",
@@ -409,9 +441,47 @@ window.DispatchMap = (() => {
           cumulative.push(
             cumulative[i - 1] + map.distance(line[i - 1], line[i]),
           );
-        animated.push({ line, cumulative, border, front });
+        for (const boundary of route.stop_path_indices)
+          pendingIds.add(boundary.stop_id);
+        const head = L.circleMarker(line[0], {
+          radius: 6,
+          color: "#fff",
+          weight: 2,
+          fillColor: route.color,
+          fillOpacity: 1,
+          interactive: false,
+        }).addTo(routeLayers);
+        animated.push({
+          line,
+          cumulative,
+          border,
+          front,
+          head,
+          boundaries: route.stop_path_indices,
+          next: 0,
+          finished: false,
+        });
       }
     }
+    const pendingMarkers = new Map();
+    const visible = points.filter(
+      (p) => p.depot || !selectedVehicle || p.vehicle === selectedVehicle,
+    );
+    for (const point of visible) {
+      const pending = !point.depot && pendingIds.has(point.id);
+      const pin = marker(
+        pending ? { ...point, order: null, vehicle: null, color: null } : point,
+      ).addTo(markers);
+      if (pending) pendingMarkers.set(point.id, { point, pin });
+    }
+    const reveal = (stopId) => {
+      const entry = pendingMarkers.get(stopId);
+      if (!entry) return;
+      markers.removeLayer(entry.pin);
+      marker(entry.point).addTo(markers);
+      pendingMarkers.delete(stopId);
+    };
+    q("replay-routes").hidden = !canReplay || animated.length > 0;
     q("map-wrap").dataset.routeState = animated.length
       ? "animating"
       : data.status === "preview"
@@ -420,31 +490,97 @@ window.DispatchMap = (() => {
           ? "complete"
           : "empty";
     if (animated.length) {
-      const start = performance.now();
+      // Every vehicle starts together; each leg uses its actual road-path
+      // boundary. Small per-stop pauses make the delivery order legible.
+      const longest = Math.max(1, ...animated.map((r) => r.cumulative.at(-1)));
+      for (const route of animated) {
+        const distance = route.cumulative.at(-1);
+        const count = route.boundaries.length;
+        const budget = Math.max(1650, (3100 * distance) / longest);
+        const minLeg = Math.min(120, 2200 / count);
+        const hold = Math.min(100, 1400 / count);
+        let clock = 0,
+          from = 0;
+        route.legs = route.boundaries.map(({ stop_id, path_index: to }) => {
+          const legDistance = route.cumulative[to] - route.cumulative[from];
+          const arrival =
+            clock +
+            Math.max(
+              minLeg,
+              budget * (distance ? legDistance / distance : 1 / count),
+            );
+          const leg = { stopId: stop_id, from, to, start: clock, arrival };
+          from = to;
+          clock = arrival + hold;
+          return leg;
+        });
+      }
+      // Start the clock on the first painted frame, not before expensive
+      // geometry/DOM work. Clamp long frames so a slow device can't skip the visualization.
+      let lastFrame = null,
+        elapsed = 0;
       const tick = (now) => {
-        const progress = Math.min(1, (now - start) / 1150);
-        for (const { line, cumulative, border, front } of animated) {
-          const goal = cumulative[cumulative.length - 1] * progress;
-          let hi = 1;
-          while (hi < cumulative.length - 1 && cumulative[hi] < goal) hi++;
-          const lo = hi - 1;
-          const fraction =
-            cumulative[hi] > cumulative[lo]
-              ? (goal - cumulative[lo]) / (cumulative[hi] - cumulative[lo])
-              : 1;
-          const point = line[lo].map(
-            (value, j) =>
-              value +
-              (line[hi][j] - value) * Math.max(0, Math.min(1, fraction)),
+        if (lastFrame !== null)
+          elapsed += Math.min(90, Math.max(0, now - lastFrame));
+        lastFrame = now;
+        for (const route of animated) {
+          if (route.finished) continue;
+          const { line, cumulative, border, front, head, legs } = route;
+          while (
+            route.next < legs.length &&
+            elapsed >= legs[route.next].arrival
+          ) {
+            reveal(legs[route.next].stopId);
+            route.next++;
+          }
+          if (route.next === legs.length) {
+            border.setLatLngs(line);
+            front.setLatLngs(line);
+            routeLayers.removeLayer(head);
+            route.finished = true;
+            continue;
+          }
+          const leg = legs[route.next];
+          const progress = Math.min(
+            1,
+            Math.max(0, (elapsed - leg.start) / (leg.arrival - leg.start)),
           );
-          const partial = progress === 1 ? line : [...line.slice(0, hi), point];
+          const goal =
+            cumulative[leg.from] +
+            (cumulative[leg.to] - cumulative[leg.from]) * progress;
+          let hi = leg.from + 1;
+          while (hi < leg.to && cumulative[hi] < goal) hi++;
+          let partial;
+          if (leg.from === leg.to || progress === 1)
+            partial = line.slice(0, leg.to + 1);
+          else {
+            const lo = hi - 1;
+            const frac =
+              cumulative[hi] > cumulative[lo]
+                ? Math.min(
+                    1,
+                    Math.max(
+                      0,
+                      (goal - cumulative[lo]) /
+                        (cumulative[hi] - cumulative[lo]),
+                    ),
+                  )
+                : 0;
+            partial = [
+              ...line.slice(0, hi),
+              line[lo].map((value, j) => value + (line[hi][j] - value) * frac),
+            ];
+          }
           border.setLatLngs(partial);
           front.setLatLngs(partial);
+          head.setLatLng(partial.at(-1));
         }
-        if (progress < 1) animationFrame = requestAnimationFrame(tick);
+        if (animated.some((r) => !r.finished))
+          animationFrame = requestAnimationFrame(tick);
         else {
           animationFrame = null;
           q("map-wrap").dataset.routeState = "complete";
+          q("replay-routes").hidden = !canReplay;
         }
       };
       animationFrame = requestAnimationFrame(tick);
@@ -457,12 +593,6 @@ window.DispatchMap = (() => {
         opacity: 0.85,
         interactive: false,
       }).addTo(baseline);
-    for (const p of points)
-      if (p.depot || !selectedVehicle || p.vehicle === selectedVehicle)
-        marker(p).addTo(markers);
-    const visible = points.filter(
-      (p) => p.depot || !selectedVehicle || p.vehicle === selectedVehicle,
-    );
     const vertices = visible.map((p) => [p.lat, p.lng]);
     for (const route of data.map?.paths || [])
       if (!selectedVehicle || route.vehicle === selectedVehicle)
@@ -491,6 +621,26 @@ window.DispatchMap = (() => {
       leg.append(b);
     }
   }
+  function bringMapIntoView() {
+    if (
+      document.fullscreenElement ||
+      document.querySelector(".map-panel.expanded-map")
+    )
+      return;
+    const wrap = q("map-wrap");
+    const rect = wrap.getBoundingClientRect();
+    const headerBottom = document
+      .querySelector(".topbar")
+      .getBoundingClientRect().bottom;
+    // If lengthy fleet settings or a mobile form scrolled the map away,
+    // reveal it before starting the animation rather than spending its first
+    // frames on an off-screen map.
+    if (
+      rect.top < headerBottom + 2 ||
+      (rect.bottom > innerHeight && rect.top > headerBottom + 40)
+    )
+      wrap.scrollIntoView({ behavior: "instant", block: "start" });
+  }
   function render(data, baselineEnabled = false, animate = false) {
     setup();
     draftMode = false;
@@ -509,6 +659,7 @@ window.DispatchMap = (() => {
         data.map.roads.map((row) => asLatLng(row.path)),
         { color: "#91a3b5", weight: 1.2, opacity: 0.55, interactive: false },
       ).addTo(roads);
+    if (animate && data.status === "feasible") bringMapIntoView();
     draw(animate);
     q("map-empty").hidden = Boolean(data.stops?.length);
     map.invalidateSize({ pan: false });
@@ -536,6 +687,7 @@ window.DispatchMap = (() => {
     q("map-empty").hidden = false;
     q("map-wrap").classList.remove("is-editing");
     q("map-wrap").dataset.routeState = "empty";
+    q("replay-routes").hidden = true;
     q("legend").replaceChildren(
       node("span", null, "◆ Depot"),
       node("span", null, "● Delivery stop"),
@@ -546,6 +698,7 @@ window.DispatchMap = (() => {
     setup();
     cancelAnimation();
     q("map-wrap").dataset.routeState = "draft";
+    q("replay-routes").hidden = true;
     draftMode = true;
     draftClick = onClick;
     draftMove = onMove;

@@ -113,7 +113,7 @@ p {
   z-index: 20;
 }
 :root[data-theme="dark"] .topbar {
-  border-bottom-color: transparent;
+  border-bottom-color: var(--line);
 }
 .topbar-inner {
   display: flex;
@@ -121,23 +121,27 @@ p {
   max-width: 1920px;
   margin: auto;
   padding: 0 32px;
-  height: 80px;
+  height: 84px;
   gap: 25px;
 }
 .brand {
-  height: 68px;
-  width: 163px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: relative;
+  height: 72px;
+  width: 170px;
   flex: none;
   overflow: hidden;
 }
 .brand-logo {
   display: block;
-  width: 185px;
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 194px;
   height: auto;
-  flex: none;
+  /* Non-destructive header presentation: suppress the tagline on the right,
+     retain the original OptiMile wordmark, p descender, truck and pin. */
+  clip-path: polygon(0 0, 100% 0, 100% 73%, 36% 73%, 36% 100%, 0 100%);
 }
 .top-nav {
   display: flex;
@@ -1118,7 +1122,7 @@ dialog h3 {
 }
 @media (max-height: 860px) and (min-width: 901px) {
   .topbar-inner {
-    height: 70px;
+    height: 78px;
   }
   .product-main {
     padding-top: 16px;
@@ -1206,10 +1210,11 @@ dialog h3 {
   }
   .brand {
     width: 95px;
-    height: 54px;
+    height: 44px;
   }
   .brand-logo {
     width: 116px;
+    top: -6px;
   }
   .top-nav {
     border-left: 0;
@@ -1463,4 +1468,24 @@ body.map-expanded {
   .summary-dock article:nth-child(even) {
     border-right: 0;
   }
+}
+
+.map-footer-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+#replay-routes {
+  background: none;
+  border: 0;
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 650;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+#replay-routes:hover {
+  text-decoration: underline;
 }

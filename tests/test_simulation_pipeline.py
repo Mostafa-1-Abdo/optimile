@@ -104,6 +104,12 @@ class V2PipelineTests(unittest.TestCase):
             )
             self.assertEqual(len(geo["paths"]), 1)
             self.assertGreater(len(geo["paths"][0]["path"]), 1)
+            path = geo["paths"][0]
+            boundaries = path["stop_path_indices"]
+            self.assertEqual([b["stop_id"] for b in boundaries], p["plan"]["sequence"][1:])
+            indices = [b["path_index"] for b in boundaries]
+            self.assertEqual(indices, sorted(indices))
+            self.assertEqual(indices[-1], len(path["path"]) - 1)
             matrix = road_matrix_for_manifest(graph, m)
             self.assertEqual(matrix.source_kind, "road_network_estimate")
             self.assertTrue(np.allclose(matrix.values, base.values))
