@@ -14,6 +14,20 @@ from src.localization.schema import RouteManifest, TravelMatrix, finite, identif
 from .schedule import evaluate_schedule
 
 
+def automatic_capacity(manifest, vehicle_count):
+    # Match the solver's conservative rounding, then construct a feasible
+    # volume-only packing. A mean with headroom alone cannot guarantee that
+    # indivisible stops fit into the selected number of vehicles.
+    demands = sorted(
+        (math.ceil(s.volume_cm3 or 0) for s in manifest.stops), reverse=True
+    )
+    loads = [0] * vehicle_count
+    for demand in demands:
+        smallest = loads.index(min(loads))
+        loads[smallest] += demand
+    return max(1, math.ceil(sum(demands) / vehicle_count * 1.35), max(loads))
+
+
 def solve_fleet(manifest: RouteManifest, matrix: TravelMatrix, vehicles, *,
                 capacity_only=False, assumed_service_seconds=None, time_limit_seconds=5):
     if not isinstance(vehicles,list) or not 1 <= len(vehicles) <= 50:
@@ -69,8 +83,21 @@ def solve_fleet(manifest: RouteManifest, matrix: TravelMatrix, vehicles, *,
           'constraint_scope':'Volume only; time windows and schedules ignored explicitly.' if capacity_only else 'Volume and service-start time windows; planned service only.'}
     def no_solution(reason):
         return {**base,'status':'no_solution_found','reason':reason}
-    if sum(demands)>sum(capacities) or max(demands)>max(capacities):
-        return no_solution('Volume exceeds available conservative whole-cm3 capacity.')
+    # Keep user-configured limits hard; explain precisely which check failed.
+    volume_errors = []
+    if sum(demands) > sum(capacities):
+        volume_errors.append(
+            f'Delivery volume needs {sum(demands) / 1000:,.3f} L, '
+            f'but the fleet has only {sum(capacities) / 1000:,.3f} L.'
+        )
+    if max(demands) > max(capacities):
+        largest_stop = manifest.node_ids[demands.index(max(demands))]
+        volume_errors.append(
+            f'Stop {largest_stop} needs {max(demands) / 1000:,.3f} L, '
+            f'but the largest vehicle has only {max(capacities) / 1000:,.3f} L.'
+        )
+    if volume_errors:
+        return no_solution(' '.join(volume_errors) + ' Increase capacity or adjust the fleet.')
     if any(b is not None and b[0]>b[1] for b in window_ms):
         return no_solution('One or more windows have no feasible nonnegative service-start time at millisecond resolution.')
     try:

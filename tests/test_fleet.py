@@ -39,3 +39,28 @@ class FleetTests(unittest.TestCase):
             solve_fleet(replace(self.route,stops=(replace(a,tw_start_h=None,tw_end_h=None),b,c)),self.matrix,self.vehicles)
         result=solve_fleet(self.route,self.matrix,[{'vehicle_id':'v','capacity_cm3':10}])
         self.assertEqual(result['status'],'no_solution_found')
+
+    def test_capacity_messages_explain_total_and_indivisible_stops(self):
+        result = solve_fleet(self.route, self.matrix, [{'vehicle_id':'v','capacity_cm3':50}])
+        self.assertEqual(result['status'], 'no_solution_found')
+        self.assertIn('0.140 L', result['reason'])
+        self.assertIn('0.050 L', result['reason'])
+        self.assertIn('Stop A needs 0.060 L', result['reason'])
+        # Enough pooled capacity does not let a single stop exceed a vehicle.
+        result = solve_fleet(self.route, self.matrix, [
+            {'vehicle_id': str(i), 'capacity_cm3': 50} for i in range(3)
+        ])
+        self.assertIn('Stop A needs 0.060 L', result['reason'])
+        self.assertNotIn('Delivery volume needs', result['reason'])
+
+    def test_automatic_capacity_respects_indivisible_and_rounded_demands(self):
+        from src.routing.fleet import automatic_capacity
+        route = replace(self.route, stops=tuple(
+            Stop(str(i), 0, float(i), volume_cm3=1000, has_time_window=False)
+            for i in range(1, 5)
+        ))
+        self.assertEqual(automatic_capacity(route, 3), 2000)
+        fractional = replace(route, stops=tuple(
+            replace(s, volume_cm3=0.1) for s in route.stops
+        ))
+        self.assertEqual(automatic_capacity(fractional, 3), 2)

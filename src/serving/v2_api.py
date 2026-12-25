@@ -89,6 +89,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 import numpy as np
 from src.simulation.map_paths import route_lines, road_matrix_for_manifest
+from src.routing.fleet import automatic_capacity
 from src.localization.schema import Depot, Stop
 
 WEB = Path(__file__).with_name("v2_web")
@@ -219,14 +220,7 @@ def _graph(path, mtime):
 
 
 def execute_plan(payload, manifest, base, reference=None):
-    total_volume = sum(s.volume_cm3 or 0 for s in manifest.stops)
-    automatic = math.ceil(
-        max(
-            1,
-            total_volume / payload.vehicle_count * 1.35,
-            max(s.volume_cm3 or 0 for s in manifest.stops),
-        )
-    )
+    automatic = automatic_capacity(manifest, payload.vehicle_count)
     caps = payload.vehicle_capacities_cm3
     if caps is not None:
         if payload.capacity_cm3 is not None:

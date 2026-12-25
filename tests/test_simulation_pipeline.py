@@ -186,6 +186,17 @@ class V2PipelineTests(unittest.TestCase):
                         "/api/v2/plan", json={"route_id": m.route_id, "capacity_cm3": 1}
                     ).json()
                     self.assertEqual(cap["status"], "no_solution_found")
+                    self.assertIn("Delivery volume needs", cap["plan"]["reason"])
+                    self.assertIn("0.001 L", cap["plan"]["reason"])
+                    automatic = client.post(
+                        "/api/v2/plan", json={"route_id": m.route_id, "vehicle_count": 3}
+                    )
+                    self.assertEqual(automatic.status_code, 200)
+                    self.assertEqual(automatic.json()["status"], "feasible")
+                    self.assertEqual(
+                        sum(len(r["sequence"]) - 1 for r in automatic.json()["routes"]),
+                        len(m.stops),
+                    )
                     template = client.get("/api/v2/template")
                     custom = client.post(
                         "/api/v2/custom-plan",
