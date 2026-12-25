@@ -183,6 +183,14 @@ python -m src.localization estimate-impact --report workspace/localization/amazo
 
 Replace `YOUR_RATE` with a nonnegative numeric rate justified by the operator. The report uses the same reference matrix for both candidate and baseline if available; otherwise it uses the objective estimates. Pass `--scoring reference` to require independent reference scores. It separates cohorts by dataset split and matrix provenance, preserves negative estimated savings, and shows both totals and the average scenario per route. Optional `--runs-per-period N` extrapolates the average for a single cohort only; the operator must justify representativeness and volume. Fixed salaries, fuel per kilometer, penalties, loading costs and genuine profit are not inferred by this time-only model. Never describe results on estimated or fixture costs as confirmed savings.
 
+### Audit a case bundle before training or benchmarking
+
+```bash
+python -m src.localization audit-cases --cases workspace/localization/training_cases.json --fail-on-invalid --out workspace/localization/readiness.json
+```
+
+The report checks manifest and matrix identity, duplicate routes, sparse-vs-complete matrix coverage, evidence-labeled travel/service targets, structural PPO input coverage, window/known service readiness, and overlapping dates across train/validation/test. Grouped counts preserve each source/region/split separately. Invalid cases are reported; `--fail-on-invalid` returns a nonzero exit code after writing the report. An overlap is a review flag, not automatically evidence of leakage if the split was intentionally spatial rather than temporal. A structurally ready case is not proof of data authenticity, license compliance or model generalization.
+
 ## 4. Stage data for future supervised training
 
 This is an interchange/staging step; no model is trained and no V1 artifact is overwritten. Prepare a JSON case index. Each item requires a normalized `manifest` path and optionally **either** a complete `matrix` or a sparse `legs` CSV. Paths are relative to the index.

@@ -103,6 +103,11 @@ def make_parser():
     audit.add_argument("--out")
     audit.add_argument("--fail-on-duplicates", action="store_true")
 
+    readiness = commands.add_parser("audit-cases", help="Audit matrix, target, time-window and split readiness per provenance cohort.")
+    readiness.add_argument("--cases", required=True)
+    readiness.add_argument("--fail-on-invalid", action="store_true")
+    readiness.add_argument("--out")
+
     stage = commands.add_parser("stage-training", help="Export separate, provenance-aware training-stage tables.")
     stage.add_argument("--cases", required=True, help="JSON index of normalized route manifests and optional matrix or sparse legs.")
     stage.add_argument("--output-dir", required=True)
@@ -221,6 +226,9 @@ def main(argv=None) -> int:
             data = predict_v1_matrix(RouteManifest.from_dict(read_json(args.manifest)), args.artifacts_dir).to_dict()
         elif args.command == "audit":
             data = audit_manifests(_iter_manifests(args.paths))
+        elif args.command == "audit-cases":
+            from .readiness import audit_cases
+            data = audit_cases(args.cases)
         elif args.command == "stage-training":
             from .staging import export_staging
             data = export_staging(args.cases, args.output_dir, max_pairs_per_origin=args.max_pairs_per_origin, seed=args.seed)
@@ -265,6 +273,8 @@ def main(argv=None) -> int:
                     "matrix_cohorts": aggregate_matrix_differences(reports), "routes": reports}
         write_json(data, args.out)
         if args.command == "audit" and args.fail_on_duplicates and data["duplicate_identities"]:
+            return 1
+        if args.command == "audit-cases" and args.fail_on_invalid and (data["invalid_cases"] or data["duplicates"]):
             return 1
         return 0
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, ImportError) as exc:
