@@ -33,6 +33,25 @@ class ResearchApiTests(unittest.TestCase):
         self.payload["methods"] = ["ppo"]
         self.assertEqual(self.client.post("/benchmark", json=self.payload).status_code, 422)
 
+    def test_benchmark_sequence_can_be_diagnosed_via_schedule_api(self):
+        for stop in self.payload['manifest']['stops']:
+            stop['has_time_window'] = False
+        response = self.client.post('/benchmark',json=self.payload)
+        self.assertEqual(response.status_code,200)
+        sequence = response.json()['results'][0]['sequence']
+        schedule_payload = {k:self.payload[k] for k in ('manifest','matrix')}
+        schedule_payload['sequence'] = sequence
+        diagnostic = self.client.post('/schedule',json=schedule_payload)
+        self.assertEqual(diagnostic.status_code,200)
+        self.assertEqual(diagnostic.json()['drive_seconds'],12)
+        self.assertEqual(diagnostic.json()['completion_seconds'],127)
+        self.assertTrue(diagnostic.json()['window_feasible'])
+        schedule_payload['sequence'] = ['D','A','A','C','E']
+        self.assertEqual(self.client.post('/schedule',json=schedule_payload).status_code,422)
+        schedule_payload['sequence'] = sequence
+        schedule_payload['assumed_service_seconds'] = -1
+        self.assertEqual(self.client.post('/schedule',json=schedule_payload).status_code,422)
+
 
 if __name__ == "__main__":
     unittest.main()

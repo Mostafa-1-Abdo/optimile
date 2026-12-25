@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.localization.schema import RouteManifest, TravelMatrix
 from src.routing.benchmark import benchmark_route
+from src.routing.schedule import evaluate_schedule
 
 app = FastAPI(
     title="OptiMile V2 — Matrix Research API",
@@ -41,5 +42,26 @@ def benchmark(payload: BenchmarkRequest) -> dict[str, Any]:
         matrix = TravelMatrix.from_dict(payload.matrix)
         reference = TravelMatrix.from_dict(payload.reference_matrix) if payload.reference_matrix is not None else None
         return benchmark_route(manifest, matrix, reference_matrix=reference, methods=payload.methods)
+    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class ScheduleRequest(BaseModel):
+    """Only explicit matrices and fixed stop orders; no external network calls."""
+    model_config = ConfigDict(extra="forbid")
+    manifest: dict[str, Any]
+    matrix: dict[str, Any]
+    sequence: list[str] = Field(min_length=2, max_length=251)
+    service_source: Literal["planned", "observed"] = "planned"
+    assumed_service_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
+
+
+@app.post("/schedule")
+def schedule(payload: ScheduleRequest) -> dict[str, Any]:
+    try:
+        manifest = RouteManifest.from_dict(payload.manifest)
+        matrix = TravelMatrix.from_dict(payload.matrix)
+        return evaluate_schedule(manifest, matrix, payload.sequence, service_source=payload.service_source,
+                                 assumed_service_seconds=payload.assumed_service_seconds)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

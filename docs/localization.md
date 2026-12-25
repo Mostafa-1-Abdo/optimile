@@ -104,6 +104,15 @@ python -m src.localization build-osrm-matrix --manifest workspace/localization/c
 
 The adapter batches rectangular directed tables and preserves node identity. It rejects unreachable/null edges, invalid responses, and nonzero diagonals rather than silently substituting a straight-line estimate. It labels the result `road_network_estimate` (seconds); this is neither live traffic nor observed delivery performance. Do not use such estimates as if they were independent real-world validation labels. Verify the map extract date and routing profile for any report. The local server/map itself is not bundled; tests use deterministic mock responses.
 
+To process a bounded set of manifests from a bulk import in one command, use:
+
+```bash
+python -m src.localization build-osrm-batch --cases workspace/localization/bulk/cases.json --source-name "Egypt OSM extract YYYY-MM-DD, car profile" --max-routes 10 --output-dir workspace/localization/road-pilot
+python -m src.localization benchmark-batch --cases workspace/localization/road-pilot/cases.json --methods nearest_neighbor nn_local_search ortools
+```
+
+`--max-routes` is required to bound resource use and the report records how many inputs were not processed. It uses the first routes in the index, **not a representative random sample**; make an appropriate input index before testing. The output bundles normalized manifests and corresponding matrices in a new directory. One failure leaves no partial output. Use approved paths under `workspace/` for any company records.
+
 ### Amazon raw records
 
 The adapter can extract one keyed record from each of Amazon's route, package, travel-time and optional sequence files; large files are streamed record by record. Use the matching original route ID and split. Package planned service labels are aggregated separately from structural features. Unavailable volume or service features remain null. Time-window flags are retained; heterogeneous package-level deadlines are not fabricated into a stop-level hard constraint.
@@ -176,7 +185,7 @@ The separate research API uses only classical methods and explicit matrix inputs
 python -m uvicorn src.serving.research_api:app --host 127.0.0.1 --port 8001
 ```
 
-Swagger UI: http://127.0.0.1:8001/docs. POST `/benchmark` with JSON keys `manifest` and `matrix` containing normalized objects, optional `reference_matrix`, and optional `methods` (classical only). `/health` identifies the artifact-free experimental scope. PPO/OR-Tools remain explicit offline CLI tasks. The API is not deployed and lacks public-service authentication, rate limiting and production load validation.
+Swagger UI: http://127.0.0.1:8001/docs. POST `/benchmark` with JSON keys `manifest` and `matrix` containing normalized objects, optional `reference_matrix`, and optional `methods` (classical only). `POST /schedule` accepts the same `manifest` and `matrix`, plus a `sequence` array returned by `/benchmark`, optional `service_source` and optional `assumed_service_seconds`; it produces temporal diagnostics without contacting a routing service. `/health` identifies the artifact-free experimental scope. PPO/OR-Tools remain explicit offline CLI tasks. The API is not deployed and lacks public-service authentication, rate limiting and production load validation.
 
 ## Next: evidence before tuning
 

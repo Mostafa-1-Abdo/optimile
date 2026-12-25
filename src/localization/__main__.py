@@ -73,6 +73,16 @@ def make_parser():
     osrm.add_argument("--timeout", type=float, default=30)
     osrm.add_argument("--out", required=True)
 
+    road_batch = commands.add_parser("build-osrm-batch", help="Build local OSRM matrices for a limited set of normalized routes.")
+    road_batch.add_argument("--cases", required=True)
+    road_batch.add_argument("--output-dir", required=True)
+    road_batch.add_argument("--max-routes", required=True, type=int)
+    road_batch.add_argument("--endpoint", default="http://127.0.0.1:5000")
+    road_batch.add_argument("--source-name", required=True)
+    road_batch.add_argument("--block-size", type=int, default=40)
+    road_batch.add_argument("--timeout", type=float, default=30)
+    road_batch.set_defaults(out=None)
+
     amazon = commands.add_parser("import-amazon", help="Extract one Amazon route from keyed JSON files.")
     amazon.add_argument("--route-id", required=True)
     amazon.add_argument("--routes", required=True)
@@ -167,6 +177,11 @@ def main(argv=None) -> int:
             data = build_osrm_matrix(RouteManifest.from_dict(read_json(args.manifest)),
                                      endpoint=args.endpoint, source_name=args.source_name,
                                      block_size=args.block_size, timeout=args.timeout).to_dict()
+        elif args.command == "build-osrm-batch":
+            from .road_batch import export_road_cases
+            data = export_road_cases(args.cases, args.output_dir, max_routes=args.max_routes,
+                                     endpoint=args.endpoint, source_name=args.source_name,
+                                     block_size=args.block_size, timeout=args.timeout)
         elif args.command == "import-amazon":
             if bool(args.travel_times) != bool(args.matrix_out):
                 raise ValueError("--travel-times and --matrix-out must be provided together.")
