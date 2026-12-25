@@ -7,6 +7,7 @@ window.DynamicDispatch = (() => {
     orderPoint = null,
     trafficPoint = null,
     nextAutoAt = 0,
+    nextManualAt = 0,
     picking = false,
     pickKind = null;
   // Deliberate developer-only test surface; ordinary dispatches only show live controls.
@@ -104,8 +105,18 @@ window.DynamicDispatch = (() => {
       !session.live_available ||
       (!session.metrics.pending && !session.auto_live && !live);
     q("dynamic-live").hidden = !session.auto_live && !live;
+    const manualWait = Math.max(
+      0,
+      Math.ceil((nextManualAt - Date.now()) / 1000),
+    );
     q("dynamic-live").disabled =
-      busy || !session.live_available || !session.metrics.pending;
+      busy ||
+      !session.live_available ||
+      !session.metrics.pending ||
+      manualWait > 0 ||
+      session.traffic_control?.quota_exhausted;
+    q("dynamic-live").textContent =
+      manualWait > 0 ? "Refresh in " + manualWait + "s" : "Refresh now";
     q("dynamic-clear-traffic").hidden = session.traffic.source !== "simulated";
     q("dynamic-clear-traffic").disabled =
       busy || session.traffic.source !== "simulated";
@@ -135,6 +146,10 @@ window.DynamicDispatch = (() => {
         );
     } else if (session.traffic.source === "simulated")
       pieces.push("Test congestion active; live traffic off.");
+    else if (session.auto_live)
+      pieces.push(
+        "Live updates enabled; static estimates until a successful snapshot.",
+      );
     else
       pieces.push(
         "Using static road estimates. Enable live traffic to update automatically.",
@@ -166,6 +181,9 @@ window.DynamicDispatch = (() => {
     session = data;
     nextAutoAt =
       Date.now() + Math.max(0, data.next_refresh_seconds || 0) * 1000;
+    nextManualAt =
+      Date.now() + Math.max(0, data.manual_refresh_seconds || 0) * 1000;
+    q("planner-traffic-refresh").hidden = true;
     q("plan-form").hidden = true;
     q("dynamic-controls").hidden = false;
     q("dynamic-panel").hidden = false;
@@ -332,7 +350,7 @@ window.DynamicDispatch = (() => {
     vehicleControls();
   }
   async function begin() {
-    if (!initial || busy || session) return;
+    if (!initial || busy || session || isSolving) return;
     setBusy(true);
     notice("Starting local dispatch simulation…");
     try {
@@ -383,6 +401,8 @@ window.DynamicDispatch = (() => {
         session = data;
         nextAutoAt =
           Date.now() + Math.max(0, data.next_refresh_seconds || 0) * 1000;
+        nextManualAt =
+          Date.now() + Math.max(0, data.manual_refresh_seconds || 0) * 1000;
         trafficControls();
         notice("Live traffic monitoring active.");
       } else {
@@ -404,6 +424,9 @@ window.DynamicDispatch = (() => {
           session = await api(basePath());
           nextAutoAt =
             Date.now() + Math.max(30, session.next_refresh_seconds || 0) * 1000;
+          nextManualAt =
+            Date.now() +
+            Math.max(0, session.manual_refresh_seconds || 0) * 1000;
         } catch {
           nextAutoAt = Date.now() + 600000;
         }
@@ -583,6 +606,9 @@ window.DynamicDispatch = (() => {
   // This timer only requests local server-controlled ticks. No provider poll
   // is sent when the tab is hidden, dispatch ended or live mode is off.
   setInterval(autoTick, 15000);
+  setInterval(() => {
+    if (session) trafficControls();
+  }, 1000);
   document.addEventListener("visibilitychange", autoTick);
   q("dynamic-refresh").onclick = async () => {
     if (!session || busy) return;
@@ -615,7 +641,7 @@ window.DynamicDispatch = (() => {
       return;
     }
     session = null;
-    nextAutoAt = 0;
+    nextAutoAt = nextManualAt = 0;
     picking = false;
     pickKind = null;
     DispatchMap.clearPickedPoint();
@@ -636,5 +662,5 @@ window.DynamicDispatch = (() => {
     renderPlan(initial, false);
     notice("Simulation ended. Original delivery plan restored.");
   };
-  return { setPlan };
+  return { setPlan, isActive: () => Boolean(session || busy) };
 })();

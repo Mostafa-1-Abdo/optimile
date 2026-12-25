@@ -1,8 +1,6 @@
 """Local-only dynamic dispatch session API; bounded volatile memory, no cloud sync."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import os
 import secrets
 from threading import RLock
 from time import monotonic
@@ -44,21 +42,15 @@ class EventRequest(BaseModel):
     multiplier: float | None = Field(None, gt=1, le=5)
 
 
-def register_dynamic_routes(app, artifact_dir, load_graph):
+def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None):
     sessions = {}
     lock = RLock()
     ttl = 7200
     refresh_interval = 600  # seconds, server-enforced; UI sends a local tick
-    # Explicit provider use only; independent of any web visitor. Hard
-    # process-local request ceiling far below the advertised free allowance.
-    # Restart resets this counter; the provider's free account cap remains
-    # the ultimate spending safeguard. Never configure a paid API key.
-    last_live = -1e9
-    quota_month = ""
-    live_requests = 0
+    cache = cache or traffic.LiveTrafficCache(clock=lambda: monotonic())
 
     def live_available():
-        return bool(os.environ.get("OPTIMILE_TOMTOM_KEY", "").strip())
+        return cache.available()
 
     def cleanup():
         now = monotonic()
@@ -75,10 +67,12 @@ def register_dynamic_routes(app, artifact_dir, load_graph):
         return item
 
     def response(session_id, item):
+        control = cache.status()
         return {**item["result"], "session_id": session_id, "live_available": live_available(),
                 "auto_live": item["auto_live"],
                 "next_refresh_seconds": max(0, round(item["next_auto_at"] - monotonic())) if item["auto_live"] else None,
-                "auto_error": item.get("auto_error")}
+                "manual_refresh_seconds": control["manual_refresh_seconds"],
+                "auto_error": item.get("auto_error"), "traffic_control": control}
 
     @app.post("/api/v2/dynamic/start")
     def start_dispatch(payload: StartRequest):
@@ -86,20 +80,37 @@ def register_dynamic_routes(app, artifact_dir, load_graph):
             cleanup()
             try:
                 state = dynamic.start(payload.seed)
-                result = dynamic.plan(state, load_graph(), artifact_dir())
+                graph = load_graph()
+                auto = bool(payload.seed.get("live_enabled") and live_available())
+                control = cache.status()
+                start_warning = None
+                if auto:
+                    snapshot, control = cache.get(graph)
+                    if snapshot:
+                        state["traffic"] = snapshot
+                    start_warning = control["error"]
+                try:
+                    result = dynamic.plan(state, graph, artifact_dir())
+                except ValueError as exc:
+                    if state["traffic"]["source"] != "tomtom":
+                        raise
+                    state["traffic"] = {"source": "static"}
+                    start_warning = str(exc)
+                    result = dynamic.plan(state, graph, artifact_dir())
             except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
                 raise HTTPException(422, str(exc)) from exc
             if len(sessions) >= 12:
                 raise HTTPException(429, "Too many active local dispatches. End one before starting another.")
             sid = secrets.token_urlsafe(24)
             item = {"state": state, "result": result, "touched": monotonic(), "created": monotonic(),
-                    "auto_live": False, "next_auto_at": 0., "auto_error": None}
+                    "auto_live": auto and not control["quota_exhausted"],
+                    "next_auto_at": monotonic() + (control["next_refresh_seconds"] or refresh_interval),
+                    "auto_error": start_warning}
             sessions[sid] = item
             return response(sid, item)
 
     @app.post("/api/v2/dynamic/{session_id}/event")
     def dispatch_event(session_id: str, payload: EventRequest):
-        nonlocal last_live, quota_month, live_requests
         with lock:
             item = get_session(session_id)
             if payload.revision != item["state"]["revision"]:
@@ -125,25 +136,21 @@ def register_dynamic_routes(app, artifact_dir, load_graph):
                         raise ValueError("Set OPTIMILE_TOMTOM_KEY on the local server to use live traffic.")
                     if item["result"]["metrics"]["pending"] == 0:
                         raise ValueError("No deliveries remaining; live traffic is not needed.")
-                    month = datetime.now(timezone.utc).strftime("%Y-%m")
-                    if month != quota_month:
-                        quota_month, live_requests = month, 0
-                    if monotonic() - last_live < 60:
-                        if auto_tick:
-                            item["next_auto_at"] = last_live + 60
-                            return response(session_id, item)
-                        raise HTTPException(429, "Wait a minute before refreshing the live snapshot.")
-                    if live_requests + traffic.SAMPLE_BUDGET > 960:
-                        # Stop the automatic loop at the deliberately conservative local cap.
+                    try:
+                        live, control = cache.get(load_graph(), force=requested == "traffic_live")
+                    except traffic.TrafficCooldown as exc:
+                        raise HTTPException(429, str(exc)) from exc
+                    if control["quota_exhausted"]:
                         item["auto_live"] = False
-                        item["auto_error"] = "Local free-pilot traffic request limit reached this month."
-                        raise HTTPException(429, item["auto_error"])
-                    last_live = monotonic()
-                    live_requests += traffic.SAMPLE_BUDGET
+                        item["auto_error"] = control["error"] or "Local free-pilot traffic limit reached."
                     if item["auto_live"]:
-                        # On a failed fetch, never retry every client tick.
-                        item["next_auto_at"] = monotonic() + refresh_interval
-                    live = traffic.fetch_tomtom(load_graph())
+                        item["next_auto_at"] = monotonic() + (control["next_refresh_seconds"] or refresh_interval)
+                    if live is None:
+                        raise ValueError(control["error"] or "No usable live traffic snapshot is available.")
+                    if control["error"]:
+                        # A cached snapshot is usable for first planning, but a
+                        # failed forced/automatic refresh must not report fresh data.
+                        raise ValueError(control["error"])
                 state, result = dynamic.apply(item["state"], item["result"], event, load_graph(), artifact_dir(), live)
             except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
                 # A rejected event must not silently lose orders or mutate the prior plan.
@@ -153,11 +160,11 @@ def register_dynamic_routes(app, artifact_dir, load_graph):
                 raise HTTPException(422, str(exc)) from exc
             item.update(state=state, result=result)
             if requested == "traffic_auto_on":
-                item["auto_live"] = True
+                item["auto_live"] = not cache.status()["quota_exhausted"]
             if event["kind"] in ("traffic_sim", "traffic_clear"):
                 item["auto_live"] = False
             if event["kind"] == "traffic_live" and item["auto_live"]:
-                item["next_auto_at"] = monotonic() + refresh_interval
+                item["next_auto_at"] = monotonic() + (cache.status()["next_refresh_seconds"] or refresh_interval)
             if event["kind"] in ("traffic_live", "traffic_sim", "traffic_clear"):
                 item["auto_error"] = None
             return response(session_id, item)

@@ -93,6 +93,9 @@ from src.routing.fleet import automatic_capacity
 from src.localization.schema import Depot, Stop
 from src.simulation.dynamic import dispatch_seed
 from src.serving.dynamic_api import register_dynamic_routes
+from src.simulation import traffic
+
+LIVE_TRAFFIC_CACHE = traffic.LiveTrafficCache()
 
 WEB = Path(__file__).with_name("v2_web")
 ROOT = Path(__file__).resolve().parents[2]
@@ -216,6 +219,8 @@ class PlanOptions(BaseModel):
     vehicle_count: int = Field(default=1, ge=1, le=6)
     capacity_cm3: float | None = Field(default=None, gt=0, le=100_000_000)
     vehicle_capacities_cm3: list[float] | None = Field(default=None, max_length=6)
+    traffic_refresh: bool = False
+    prior_sequences: dict[str, list[str]] | None = Field(default=None, max_length=6)
 
 
 class PlanRequest(PlanOptions):
@@ -253,6 +258,37 @@ def execute_plan(payload, manifest, base, reference=None):
         if use_fleet
         else None
     )
+    # The first optimization is traffic-aware; subsequent plans share the
+    # same public-road snapshot until the server's ten-minute refresh window.
+    graph_path = data_root() / "cairo_osm_road_graph_odbl.npz"
+    road_graph = _graph(str(graph_path), graph_path.stat().st_mtime_ns) if graph_path.is_file() else None
+    weighted_graph = road_graph
+    traffic_summary = {"source": "static", "affected_edges": 0}
+    traffic_control = LIVE_TRAFFIC_CACHE.status()
+    traffic_delta = None
+    if road_graph is not None and traffic_control["available"]:
+        try:
+            snapshot, traffic_control = LIVE_TRAFFIC_CACHE.get(road_graph, force=payload.traffic_refresh)
+        except traffic.TrafficCooldown as exc:
+            raise HTTPException(429, str(exc)) from exc
+        if snapshot:
+            try:
+                weighted_graph, traffic_summary = traffic.adjusted_graph(road_graph, snapshot)
+                if traffic_summary["affected_edges"]:
+                    nominal = road_matrix_for_manifest(road_graph, manifest)
+                    updated = road_matrix_for_manifest(weighted_graph, manifest)
+                    traffic_delta = np.maximum(0., updated.values - nominal.values)
+                else:
+                    traffic_delta = np.zeros_like(base.values)
+                # Historical synthetic driver savings are not comparable to
+                # a route optimized using a present-day traffic snapshot.
+                reference = None
+            except ValueError as exc:
+                weighted_graph = road_graph
+                traffic_summary = {"source": "static", "affected_edges": 0}
+                traffic_control = {**traffic_control, "error": str(exc)}
+    elif road_graph is None:
+        traffic_control = {**traffic_control, "auto_enabled": False}
     result = predict_route(
         manifest,
         base,
@@ -260,6 +296,8 @@ def execute_plan(payload, manifest, base, reference=None):
         vehicles=vehicles,
         enforce_windows=payload.enforce_windows,
         strategy_override=payload.strategy_override,
+        traffic_delta=traffic_delta,
+        prior_sequences=payload.prior_sequences,
     )
     p = result["plan"]
     sequences = []
@@ -325,8 +363,7 @@ def execute_plan(payload, manifest, base, reference=None):
             for s in manifest.stops
         ],
     ]
-    graph_path = data_root() / "cairo_osm_road_graph_odbl.npz"
-    if graph_path.is_file():
+    if weighted_graph is not None:
         # The bundled wide basemap provides background cartography; avoid
         # repeatedly transferring tens of thousands of redundant road segments.
         labelled = (data_root() / "cairo_basemap.json.gz").is_file()
@@ -341,12 +378,15 @@ def execute_plan(payload, manifest, base, reference=None):
             else []
         )
         result["map"] = route_lines(
-            _graph(str(graph_path), graph_path.stat().st_mtime_ns),
+            weighted_graph,
             manifest,
             geometry_sequences,
             max_background_edges=5000 if labelled else 16000,
         )
-        result["map"]["scope"] = "Static OSM road geometry; no live navigation."
+        result["map"]["scope"] = (
+            "OSM road geometry with sampled TomTom traffic; no live navigation."
+            if traffic_summary["source"] == "tomtom" else "Static OSM road geometry; no live navigation."
+        )
         if include_baseline:
             result["map"]["baseline"] = next(
                 (
@@ -367,8 +407,16 @@ def execute_plan(payload, manifest, base, reference=None):
     result["departure_date"] = manifest.departure_date
     result["departure_time"] = manifest.departure_time
     result["departure_timezone"] = manifest.departure_timezone
+    if traffic_delta is not None:
+        traffic_summary["traffic_delay_seconds"] = sum(
+            float(traffic_delta[index[a], index[b]])
+            for _, order, _ in sequences for a, b in zip(order, order[1:])
+        )
+    result["traffic"] = traffic_summary
+    result["traffic_control"] = traffic_control
     if sequences and len(manifest.stops) <= 100 and graph_path.is_file():
         result["dynamic_seed"] = dispatch_seed(manifest, caps, sequences, payload.enforce_windows)
+        result["dynamic_seed"]["live_enabled"] = traffic_control["auto_enabled"]
     result.pop("predicted_matrix", None)
     return result
 
@@ -629,4 +677,4 @@ app.mount("/static/v2", StaticFiles(directory=WEB, check_dir=False), name="v2-we
 register_dynamic_routes(app, artifact_dir, lambda: _graph(
     str(data_root() / "cairo_osm_road_graph_odbl.npz"),
     (data_root() / "cairo_osm_road_graph_odbl.npz").stat().st_mtime_ns,
-))
+), cache=LIVE_TRAFFIC_CACHE)

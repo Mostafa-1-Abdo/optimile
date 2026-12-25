@@ -181,3 +181,52 @@ class DynamicTests(unittest.TestCase):
             now[0]+=600
             event("traffic_auto_tick")
             self.assertEqual(fetch.call_count,2)
+
+
+class SharedTrafficCacheTests(unittest.TestCase):
+    def test_cache_reuses_snapshots_and_enforces_manual_cooldown(self):
+        from datetime import datetime, timezone
+        from src.simulation.traffic import LiveTrafficCache, TrafficCooldown
+        now=[10.]
+        cache=LiveTrafficCache(clock=lambda:now[0])
+        snapshot={"source":"tomtom","sampled_at":datetime.now(timezone.utc).isoformat()}
+        with patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":"fake"}),              patch("src.simulation.traffic.fetch_tomtom",return_value=snapshot) as fetch:
+            self.assertIs(cache.get(graph_fixture())[0],snapshot)
+            self.assertEqual(fetch.call_count,1)
+            self.assertEqual(cache.status()["manual_refresh_seconds"],60)
+            self.assertEqual(cache.status()["next_refresh_seconds"],600)
+            for _ in range(5):
+                self.assertIs(cache.get(graph_fixture())[0],snapshot)
+            self.assertEqual(fetch.call_count,1)
+            with self.assertRaises(TrafficCooldown):
+                cache.get(graph_fixture(),force=True)
+            now[0]+=60
+            cache.get(graph_fixture(),force=True)
+            self.assertEqual(fetch.call_count,2)
+            now[0]+=599
+            cache.get(graph_fixture())
+            self.assertEqual(fetch.call_count,2)
+            now[0]+=1
+            cache.get(graph_fixture())
+            self.assertEqual(fetch.call_count,3)
+
+    @unittest.skipUnless(importlib.util.find_spec("ortools") is not None,"optional OR-Tools dependency")
+    def test_first_optimize_uses_traffic_delta_before_tier_three(self):
+        from src.simulation.predictor import predict_route
+        from src.simulation.map_paths import road_matrix_for_manifest
+        m=replace(fixture_manifest(),stops=(fixture_manifest().stops[0],))
+        g=graph_fixture()
+        base=road_matrix_for_manifest(g,m)
+        modified,_=adjusted_graph(g,scenario(30.05,31.245,100,4))
+        actual=road_matrix_for_manifest(modified,m)
+        extra=np.maximum(0,actual.values-base.values)
+        with patch("src.simulation.predictor._artifact",return_value={"model_name":"fixture"}),              patch("src.simulation.predictor.load_strategy",return_value={"selected_method":"ortools"}),              patch("src.simulation.predictor.predict_travel_matrix",side_effect=lambda m,b,p:
+                   TravelMatrix(m.node_ids,b.values,"model_prediction","fixture")),              patch("src.simulation.predictor.predict_service",side_effect=lambda m,p:
+                   replace(m,stops=tuple(replace(s,planned_service_seconds=60) for s in m.stops))):
+            fleet=[{"vehicle_id":"Vehicle 1","capacity_cm3":4000}]
+            a=predict_route(m,base,".",vehicles=fleet)
+            b=predict_route(m,base,".",vehicles=fleet,traffic_delta=extra,
+                            prior_sequences={"Vehicle 1":[m.depot.node_id,"a"]})
+            self.assertEqual(a["plan"]["total_drive_seconds"],100)
+            self.assertEqual(b["plan"]["total_drive_seconds"],130)
+            self.assertEqual(b["predicted_matrix"]["travel_times_seconds"][0][1],130)

@@ -61,9 +61,15 @@ def load_strategy(artifact_root):
     return data
 
 
-def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,*,enforce_windows=False,vehicles=None,strategy_override=None):
+def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,*,enforce_windows=False,vehicles=None,strategy_override=None,traffic_delta=None,prior_sequences=None):
     t1=_artifact(artifact_root,'tier1');t2=_artifact(artifact_root,'tier2');strategy=load_strategy(artifact_root)
     predicted=predict_travel_matrix(manifest,road_matrix,t1);planned=predict_service(manifest,t2)
+    if traffic_delta is not None:
+        delta=np.asarray(traffic_delta,dtype=float)
+        if delta.shape!=predicted.values.shape or not np.isfinite(delta).all() or np.any(delta<0) or np.any(delta.diagonal()!=0):
+            raise ValueError('Invalid road traffic time delta.')
+        predicted=TravelMatrix(manifest.node_ids,predicted.values+delta,'model_prediction',
+                               'Simulation-trained travel estimate plus traffic snapshot delay')
     method=strategy['selected_method'] if strategy_override is None else strategy_override
     if method not in {'nearest_neighbor','nn_local_search','ortools','ppo'}:raise ValueError('Unsupported V2 routing strategy.')
     ppo_path=Path(artifact_root)/'tier3'
@@ -88,7 +94,71 @@ def predict_route(manifest:RouteManifest,road_matrix:TravelMatrix,artifact_root,
         report=benchmark_route(planned,predicted,methods=[method],artifacts_dir=ppo_path if method=='ppo' else None,ortools_seconds=1)
         row=report['results'][0];result={'status':'feasible','sequence':row['sequence'],'drive_seconds':row['objective_drive_seconds'],
                                          'schedule':evaluate_schedule(planned,predicted,row['sequence'])};mode=method
+    if prior_sequences and result['status']=='feasible':
+        result=stabilize_plan(planned,predicted,result,vehicles,enforce_windows,prior_sequences)
     return {'schema_version':1,'source_kind':'simulation-trained','route_id':manifest.route_id,'tier1_model':t1['model_name'],
             'tier2_model':t2['model_name'],'tier3_method':mode,'status':result['status'],'plan':result,
             'predicted_matrix':predicted.to_dict(),'predicted_service_seconds':{s.stop_id:s.planned_service_seconds for s in planned.stops},
             'scope':'V2 simulation-trained model predictions; no actual Egyptian operational validation. Do not deploy without independent real-data evaluation.'}
+
+
+def stabilize_plan(manifest, matrix, optimized, vehicles, enforce_windows, prior_sequences):
+    """Preserve valid existing assignments/orders when refreshed traffic gives
+    no material reason to change them. Always recompute schedules and costs."""
+    import math
+    matrix=matrix.aligned(manifest.node_ids)
+    depot=manifest.depot.node_id
+    expected={s.stop_id for s in manifest.stops}
+    lookup={n:i for i,n in enumerate(manifest.node_ids)}
+    stop_by_id={s.stop_id:s for s in manifest.stops}
+    if not isinstance(prior_sequences,dict):
+        return optimized
+    labels=[v['vehicle_id'] for v in vehicles] if vehicles is not None else ['Vehicle 1']
+    if set(prior_sequences)-set(labels):
+        return optimized
+    seen=[]
+    for sequence in prior_sequences.values():
+        if not isinstance(sequence,list) or not sequence or sequence[0]!=depot:
+            return optimized
+        seen.extend(sequence[1:])
+    if len(seen)!=len(expected) or set(seen)!=expected:
+        return optimized
+    if vehicles is None:
+        sequence=prior_sequences.get('Vehicle 1')
+        if not sequence:
+            return optimized
+        sc=evaluate_schedule(manifest,matrix,sequence)
+        if enforce_windows and sc['window_feasible'] is not True:
+            return optimized
+        fixed=sc['drive_seconds']
+        if fixed-optimized['drive_seconds'] < max(30.,.02*fixed):
+            return {**optimized,'sequence':sequence,'drive_seconds':fixed,'schedule':sc}
+        return optimized
+    prior=[]
+    for v in vehicles:
+        label=v['vehicle_id']
+        seq=prior_sequences.get(label,[depot])
+        cap=float(v['capacity_cm3'])
+        volume=math.fsum(stop_by_id[s].volume_cm3 or 0 for s in seq[1:])
+        if sum(math.ceil(stop_by_id[s].volume_cm3 or 0) for s in seq[1:])>math.floor(cap):
+            return optimized
+        drive=math.fsum(float(matrix.values[lookup[a],lookup[b]]) for a,b in zip(seq,seq[1:]))
+        schedule=None
+        if len(seq)>1:
+            sub=replace(manifest,stops=tuple(stop_by_id[n] for n in seq[1:]),driver_order=None)
+            ids=[lookup[n] for n in seq]
+            costs=TravelMatrix(tuple(seq),matrix.values[np.ix_(ids,ids)],matrix.source_kind,matrix.source_name)
+            schedule=evaluate_schedule(sub,costs,seq)
+            if enforce_windows and schedule['window_feasible'] is not True:
+                return optimized
+        entry={'vehicle_id':label,'used':len(seq)>1,'sequence':seq,'delivery_stops':len(seq)-1,
+               'volume_cm3':volume,'capacity_cm3':cap,'capacity_utilization_pct':100*volume/cap,
+               'drive_seconds':drive,'schedule':schedule if enforce_windows else None}
+        if not enforce_windows and schedule:
+            entry['diagnostic_schedule']=schedule
+        prior.append(entry)
+    fixed=math.fsum(x['drive_seconds'] for x in prior)
+    if fixed-optimized['total_drive_seconds'] < max(30.,.02*fixed):
+        return {**optimized,'vehicle_routes':prior,'total_drive_seconds':fixed,
+                'used_vehicle_count':sum(x['used'] for x in prior)}
+    return optimized

@@ -185,3 +185,82 @@ def adjusted_graph(graph, snapshot):
         summary.update(sampled_at=snapshot["sampled_at"], attempted=snapshot["attempted"],
                        usable_samples=len(snapshot["readings"]))
     return modified, summary
+
+
+class TrafficCooldown(ValueError):
+    """Manual refresh is temporarily unavailable."""
+
+
+class LiveTrafficCache:
+    """One process-wide snapshot for planning and active dispatches.
+
+    Calls occur only from active product requests. An automatic request reuses
+    a successful or failed attempt for ten minutes; manual refresh may bypass
+    that interval, but never the one-minute cooldown or free-pilot cap.
+    """
+
+    def __init__(self, clock=None):
+        from threading import RLock
+        from time import monotonic
+        self.clock = clock or monotonic
+        self.lock = RLock()
+        self.last_attempt = -1e12
+        self.last_success = -1e12
+        self.snapshot = None
+        self.error = None
+        self.month = ""
+        self.used = 0
+        self.interval = 600
+        self.cooldown = 60
+        self.cap = 960
+
+    def available(self):
+        return bool(os.environ.get("OPTIMILE_TOMTOM_KEY", "").strip())
+
+    def _month(self):
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+        if self.month != month:
+            self.month, self.used = month, 0
+
+    def status(self):
+        with self.lock:
+            self._month()
+            now = self.clock()
+            available = self.available()
+            exhausted = self.used + SAMPLE_BUDGET > self.cap
+            return {
+                "available": available,
+                "auto_enabled": available and not exhausted,
+                "next_refresh_seconds": max(0, math.ceil(self.last_attempt + self.interval - now)) if available and not exhausted else None,
+                "manual_refresh_seconds": max(0, math.ceil(self.last_attempt + self.cooldown - now)) if available else None,
+                "status_at": datetime.now(timezone.utc).isoformat(),
+                "error": self.error,
+                "quota_exhausted": exhausted,
+            }
+
+    def get(self, graph, *, force=False):
+        with self.lock:
+            if not self.available():
+                return None, self.status()
+            self._month()
+            now = self.clock()
+            if self.snapshot is not None and now - self.last_success > 900:
+                self.snapshot = None
+            if force and now - self.last_attempt < self.cooldown:
+                raise TrafficCooldown("Wait one minute before refreshing live traffic.")
+            if not force and now - self.last_attempt < self.interval:
+                return self.snapshot, self.status()
+            if self.used + SAMPLE_BUDGET > self.cap:
+                self.error = "Local free-pilot traffic request limit reached this month."
+                return self.snapshot, self.status()
+            self.last_attempt = now
+            self.used += SAMPLE_BUDGET
+            try:
+                self.snapshot = fetch_tomtom(graph)
+                self.last_success = self.clock()
+                self.error = None
+            except (ValueError, RuntimeError, OSError) as exc:
+                # Keep a still-fresh successful sample, never claim a failed
+                # request yielded new observations. No hot-loop retries.
+                self.error = str(exc)
+            return self.snapshot, self.status()

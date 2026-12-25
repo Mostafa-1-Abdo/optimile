@@ -732,7 +732,12 @@ window.DispatchMap = (() => {
     )
       wrap.scrollIntoView({ behavior: "instant", block: "start" });
   }
-  function render(data, baselineEnabled = false, animate = false) {
+  function render(
+    data,
+    baselineEnabled = false,
+    animate = false,
+    preserveView = false,
+  ) {
     setup();
     draftMode = false;
     draftLayer.clearLayers();
@@ -742,7 +747,7 @@ window.DispatchMap = (() => {
     trafficLayer.clearLayers();
     pickedLayer.clearLayers();
     map.attributionControl.removeAttribution("© TomTom");
-    if (data.dynamic && data.traffic?.source === "tomtom")
+    if (data.traffic?.source === "tomtom")
       map.attributionControl.addAttribution("© TomTom");
     if (data.dynamic && data.traffic?.source === "simulated") {
       L.circle([data.traffic.lat, data.traffic.lng], {
@@ -767,7 +772,7 @@ window.DispatchMap = (() => {
     draw(animate);
     q("map-empty").hidden = Boolean(data.stops?.length);
     map.invalidateSize({ pan: false });
-    fit();
+    if (!preserveView) fit();
     // Preserve the chosen street/offline layer while editing or re-planning.
     if (activeMode !== preferredMode) setMode(preferredMode);
   }

@@ -1647,3 +1647,14 @@ body.map-expanded {
   color: var(--accent-ink);
   font-weight: 650;
 }
+
+#planner-traffic-refresh {
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
+  min-height: 36px;
+}
+#planner-traffic-refresh:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 0.8;
+}

@@ -46,7 +46,11 @@ let catalog = null,
   individualValues = [],
   requestGeneration = 0,
   previewData = null,
-  isSolving = false;
+  isSolving = false,
+  plannerRequest = null,
+  plannerDueAt = 0,
+  plannerManualAt = 0;
+const plannerReceivedAt = new WeakMap();
 async function api(path, options = {}) {
   const res = await fetch(path, options);
   const body = await res.json();
@@ -251,8 +255,16 @@ function setKPIs(values) {
     .querySelectorAll("strong")
     .forEach((n, i) => (n.textContent = values[i] ?? "—"));
 }
-function renderPlan(data, animate = false) {
+function renderPlan(data, animate = false, preserveView = false) {
   last = data;
+  const trafficControl = data.traffic_control;
+  if (!plannerReceivedAt.has(data)) plannerReceivedAt.set(data, Date.now());
+  const checkedAt = plannerReceivedAt.get(data);
+  plannerDueAt =
+    checkedAt + (trafficControl?.next_refresh_seconds ?? 600) * 1000;
+  plannerManualAt =
+    checkedAt + (trafficControl?.manual_refresh_seconds ?? 0) * 1000;
+  plannerTrafficControls();
   window.DynamicDispatch?.setPlan(data);
   q("reset-routes").hidden = false;
   SavedDispatches.setCurrent(data.status === "feasible" ? data : null);
@@ -263,10 +275,15 @@ function renderPlan(data, animate = false) {
   q("baseline").setAttribute("aria-pressed", "false");
   q("download").disabled = false;
   q("download-csv").disabled = data.status !== "feasible";
-  DispatchMap.render(data, false, animate && data.status === "feasible");
+  DispatchMap.render(
+    data,
+    false,
+    animate && data.status === "feasible",
+    preserveView,
+  );
   const feasible = data.status === "feasible";
   q("kpis").hidden = !feasible;
-  requestAnimationFrame(() => DispatchMap.fit());
+  if (!preserveView) requestAnimationFrame(() => DispatchMap.fit());
   q("manifest-panel").hidden = !feasible;
   q("manifest-link").hidden = !feasible;
   q("map-stage").textContent = feasible ? "Routes ready" : "Review dispatch";
@@ -441,6 +458,8 @@ function discardPlan() {
   window.DynamicDispatch?.setPlan(null);
   requestGeneration++;
   last = null;
+  plannerRequest = null;
+  plannerTrafficControls();
   q("reset-routes").hidden = true;
   q("baseline").setAttribute("aria-pressed", "false");
   showBaseline = false;
@@ -924,7 +943,11 @@ q("plan-form").onsubmit = async (e) => {
   e.preventDefault();
   const ticket = ++requestGeneration;
   isSolving = true;
+  plannerRequest = null;
+  plannerTrafficControls();
   q("reset-routes").disabled = true;
+  q("dynamic-start").disabled = true;
+  q("saved-link").disabled = true;
   q("run").disabled = true;
   const disabledFields = [
     ...q("plan-form").querySelectorAll("input, select, button"),
@@ -975,15 +998,14 @@ q("plan-form").onsubmit = async (e) => {
         departure_time: q("departure-time").value,
       });
     else body.route_id = q("route").value;
-    const result = await api(
-      custom || manual ? "/api/v2/custom-plan" : "/api/v2/plan",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-    );
+    const endpoint = custom || manual ? "/api/v2/custom-plan" : "/api/v2/plan";
+    const result = await api(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
     if (ticket !== requestGeneration) return;
+    plannerRequest = result.status === "feasible" ? { endpoint, body } : null;
     renderPlan(result, true);
     notice(
       result.status === "feasible"
@@ -1000,7 +1022,10 @@ q("plan-form").onsubmit = async (e) => {
     }
   } finally {
     isSolving = false;
+    plannerTrafficControls();
     q("reset-routes").disabled = false;
+    q("dynamic-start").disabled = false;
+    q("saved-link").disabled = false;
     disabledFields.forEach((field) => (field.disabled = false));
     enabledDraftFields.forEach((field) => (field.disabled = false));
     controls();
@@ -1014,6 +1039,132 @@ q("plan-form").onsubmit = async (e) => {
     );
   }
 };
+// Always use live traffic for Optimize when the server has a key. The timer
+// only sends a local request for the existing input; the backend shares and
+// rate-limits public-road snapshots across all plans and dispatches.
+function plannerTrafficControls() {
+  const button = q("planner-traffic-refresh");
+  if (!button) return;
+  if (window.DynamicDispatch?.isActive()) {
+    button.hidden = true;
+    return;
+  }
+  const control = last?.traffic_control;
+  const live = last?.traffic?.source === "tomtom";
+  const active = Boolean(
+    plannerRequest && last?.status === "feasible" && control?.available,
+  );
+  button.hidden = !active;
+  const seconds = Math.max(0, Math.ceil((plannerManualAt - Date.now()) / 1000));
+  button.disabled =
+    isSolving || !active || control?.quota_exhausted || seconds > 0;
+  button.textContent =
+    seconds > 0 && active ? "Refresh in " + seconds + "s" : "Refresh now";
+  let scope = "Central Cairo · Simulation estimates · Static roads";
+  if (live) {
+    scope =
+      (plannerRequest ? "TomTom snapshot" : "Previous TomTom snapshot") +
+      " · " +
+      last.traffic.usable_samples +
+      "/" +
+      last.traffic.attempted +
+      " probes · " +
+      last.traffic.matched_edges +
+      " matched directed edges · " +
+      new Date(last.traffic.sampled_at).toLocaleTimeString();
+    if (active && control.auto_enabled)
+      scope +=
+        " · Next in " +
+        Math.max(0, Math.ceil((plannerDueAt - Date.now()) / 60000)) +
+        " min";
+  } else if (active) {
+    scope = "Live traffic unavailable · Static estimates";
+  }
+  if (active && control.error) scope += " · Last update failed";
+  if (active && control.quota_exhausted) scope += " · Refresh limit reached";
+  if (q("map-data-scope").textContent !== scope)
+    q("map-data-scope").textContent = scope;
+}
+async function refreshPlannerTraffic(force = false) {
+  if (
+    !plannerRequest ||
+    !last ||
+    isSolving ||
+    window.DynamicDispatch?.isActive() ||
+    !last.traffic_control?.available ||
+    last.traffic_control?.quota_exhausted ||
+    (force
+      ? Date.now() < plannerManualAt
+      : !last.traffic_control.auto_enabled || Date.now() < plannerDueAt)
+  )
+    return;
+  const request = plannerRequest,
+    ticket = ++requestGeneration;
+  const previous = last;
+  isSolving = true;
+  q("plan-form").inert = true;
+  q("reset-routes").disabled = true;
+  q("dynamic-start").disabled = true;
+  q("saved-link").disabled = true;
+  plannerTrafficControls();
+  notice("Refreshing traffic and estimated routes…");
+  try {
+    const data = await api(request.endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...request.body,
+        traffic_refresh: force,
+        prior_sequences: Object.fromEntries(
+          previous.routes.map((r) => [r.vehicle, r.sequence]),
+        ),
+      }),
+    });
+    if (ticket !== requestGeneration || window.DynamicDispatch?.isActive())
+      return;
+    if (data.status !== "feasible") {
+      plannerDueAt = Date.now() + 600000;
+      plannerManualAt = Date.now() + 60000;
+      notice(
+        "Traffic update could not produce a feasible plan. Previous plan retained; review before dispatch.",
+        true,
+      );
+      return;
+    }
+    renderPlan(data, false, true);
+    const source = data.traffic?.source === "tomtom";
+    notice(
+      source
+        ? "Live travel estimates refreshed."
+        : "Live traffic unavailable. Displaying static estimates.",
+      !source,
+    );
+  } catch (err) {
+    plannerDueAt = Date.now() + 600000;
+    plannerManualAt = Date.now() + 60000;
+    notice("Traffic refresh not applied · " + err.message, true);
+  } finally {
+    isSolving = false;
+    q("plan-form").inert = false;
+    q("reset-routes").disabled = false;
+    q("dynamic-start").disabled = false;
+    q("saved-link").disabled = false;
+    plannerTrafficControls();
+  }
+}
+q("planner-traffic-refresh").onclick = () => refreshPlannerTraffic(true);
+function plannerTrafficTick() {
+  if (
+    window.DynamicDispatch?.isActive() ||
+    q("planner").hidden ||
+    document.visibilityState !== "visible"
+  )
+    return;
+  plannerTrafficControls();
+  if (Date.now() >= plannerDueAt) refreshPlannerTraffic(false);
+}
+setInterval(plannerTrafficTick, 1000);
+document.addEventListener("visibilitychange", plannerTrafficTick);
 q("download").onclick = () => {
   if (!last) return;
   const data = {
@@ -1102,6 +1253,7 @@ document.addEventListener("keydown", (event) => {
 
 SavedDispatches.init((data) => {
   requestGeneration++;
+  plannerRequest = null;
   previewData = null;
   showPage("planner");
   q("input-mode").value =
