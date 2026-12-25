@@ -87,8 +87,13 @@ def catalog():
             m=RouteManifest.from_dict(read_json(dataset_root()/item['manifest']))
             routes.append({'id':route_id,'split':m.split,'date':m.departure_date,'departure':m.departure_time,
                            'stops':len(m.stops),'volume_cm3':sum(s.volume_cm3 or 0 for s in m.stops)})
-        return {'metadata':read_json(dataset_root()/'metadata.json'),'routes':routes,'health':health()}
+        return {'metadata':read_json(dataset_root()/'metadata.json'),'routes':routes,'health':health(),'routing_bounds':{'south':30.02,'west':31.20,'north':30.105,'east':31.31}}
     except FileNotFoundError as exc:raise HTTPException(503,'Extract the V2 local bundle into the repository root.') from exc
+
+@app.get('/api/v2/dispatch/catalog')
+def dispatch_catalog():
+    data=catalog()
+    return {'routes':data['routes'],'routing_bounds':data['routing_bounds'],'health':{'ready':data['health']['ready'],'missing':data['health']['missing']}}
 
 @app.get('/api/v2/metrics')
 def metrics():
@@ -100,13 +105,16 @@ def metrics():
         return report
     except FileNotFoundError as exc:raise HTTPException(503,'V2 experiment reports are missing.') from exc
 
-class PlanRequest(BaseModel):
+class PlanOptions(BaseModel):
     model_config=ConfigDict(extra='forbid')
-    route_id:str=Field(max_length=100)
     strategy_override:str|None=None
     enforce_windows:bool=False
     vehicle_count:int=Field(default=1,ge=1,le=6)
     capacity_cm3:float|None=Field(default=None,gt=0,le=100_000_000)
+    vehicle_capacities_cm3:list[float]|None=Field(default=None,max_length=6)
+
+class PlanRequest(PlanOptions):
+    route_id:str=Field(max_length=100)
 
 @lru_cache(maxsize=2)
 def _graph(path,mtime):
@@ -114,8 +122,14 @@ def _graph(path,mtime):
 
 def execute_plan(payload,manifest,base,reference=None):
     total_volume=sum(s.volume_cm3 or 0 for s in manifest.stops)
-    caps=payload.capacity_cm3 or math.ceil(max(total_volume/payload.vehicle_count*1.35,max(s.volume_cm3 or 0 for s in manifest.stops)))
-    vehicles=None if payload.vehicle_count==1 else [{'vehicle_id':f'Vehicle {i+1}','capacity_cm3':caps} for i in range(payload.vehicle_count)]
+    automatic=math.ceil(max(1,total_volume/payload.vehicle_count*1.35,max(s.volume_cm3 or 0 for s in manifest.stops)))
+    caps=payload.vehicle_capacities_cm3
+    if caps is not None:
+        if payload.capacity_cm3 is not None:raise ValueError('Choose uniform or individual capacity, not both.')
+        if len(caps)!=payload.vehicle_count or any(not math.isfinite(x) or x<=0 or x>100_000_000 for x in caps):raise ValueError('Provide one finite positive capacity per vehicle.')
+    else:caps=[payload.capacity_cm3 or automatic]*payload.vehicle_count
+    use_fleet=payload.vehicle_count>1 or payload.capacity_cm3 is not None or payload.vehicle_capacities_cm3 is not None
+    vehicles=[{'vehicle_id':f'Vehicle {i+1}','capacity_cm3':caps[i]} for i in range(payload.vehicle_count)] if use_fleet else None
     result=predict_route(manifest,base,artifact_dir(),vehicles=vehicles,enforce_windows=payload.enforce_windows,strategy_override=payload.strategy_override)
     p=result['plan'];sequences=[]
     if p['status']=='feasible':
@@ -125,7 +139,7 @@ def execute_plan(payload,manifest,base,reference=None):
     index={key:i for i,key in enumerate(manifest.node_ids)}
     def recost(order):return sum(float(reference.values[index[a],index[b]]) for a,b in zip(order,order[1:]))
     result['simulated_reference_drive_seconds']=sum(recost(s) for _,s,_ in sequences) if sequences and reference is not None else None
-    result['synthetic_driver_drive_seconds']=recost(manifest.driver_order) if sequences and not vehicles and manifest.driver_order and reference is not None else None
+    result['synthetic_driver_drive_seconds']=recost(manifest.driver_order) if sequences and payload.vehicle_count==1 and manifest.driver_order and reference is not None else None
     result['routes']=[{'vehicle':label,'sequence':order,'color':color} for label,order,color in sequences]
     assignment={node:{'vehicle':label,'order':i,'color':color} for label,seq,color in sequences for i,node in enumerate(seq[1:],1)}
     result['stops']=[{'id':manifest.depot.node_id,'lat':manifest.depot.lat,'lng':manifest.depot.lng,'depot':True},
@@ -135,33 +149,38 @@ def execute_plan(payload,manifest,base,reference=None):
     if graph_path.is_file():
         result['map']=route_lines(_graph(str(graph_path),graph_path.stat().st_mtime_ns),manifest,sequences,max_background_edges=30000)
         result['map']['scope']='Static OSM road geometry; no live navigation.'
-        if manifest.driver_order and not vehicles and reference is not None:
+        if manifest.driver_order and payload.vehicle_count==1 and reference is not None:
             baseline=route_lines(_graph(str(graph_path),graph_path.stat().st_mtime_ns),manifest,[('Simulated driver',manifest.driver_order,'#8b9db6')],max_background_edges=1)
             result['map']['baseline']=baseline['paths'][0] if baseline['paths'] else None
     else:result['map']=None
     result['input_kind']=manifest.source_kind
+    result['departure_date']=manifest.departure_date
+    result['departure_time']=manifest.departure_time
+    result['departure_timezone']=manifest.departure_timezone
     result.pop('predicted_matrix',None)
     return result
+
+_RESEARCH_FIELDS={'tier1_model','tier2_model','tier3_method','predicted_service_seconds','matrix_source_name','matrix_source_kind'}
+
+def public_dispatch(value):
+    if isinstance(value,dict):return {k:public_dispatch(v) for k,v in value.items() if k not in _RESEARCH_FIELDS}
+    if isinstance(value,list):return [public_dispatch(x) for x in value]
+    return value
 
 @app.post('/api/v2/plan')
 def plan(payload:PlanRequest):
     if not health()['ready']:raise HTTPException(503,'Trained V2 artifacts are missing.')
     try:
         manifest,base,reference=route_case(payload.route_id)
-        return execute_plan(payload,manifest,base,reference)
+        return public_dispatch(execute_plan(payload,manifest,base,reference))
     except (ValueError,TypeError,KeyError,RuntimeError,FileNotFoundError) as exc:raise HTTPException(422,str(exc)) from exc
 
-class CustomPlanRequest(BaseModel):
-    model_config=ConfigDict(extra='forbid')
+class CustomPlanRequest(PlanOptions):
     stops_csv:str=Field(min_length=10,max_length=100000)
     depot_lat:float=Field(ge=-90,le=90)
     depot_lng:float=Field(ge=-180,le=180)
     departure_date:str=Field(max_length=10)
     departure_time:str=Field(max_length=8)
-    strategy_override:str|None=None
-    enforce_windows:bool=False
-    vehicle_count:int=Field(default=1,ge=1,le=6)
-    capacity_cm3:float|None=Field(default=None,gt=0,le=100_000_000)
 
 CSV_FIELDS=('stop_id','lat','lng','packages','volume_cm3','max_pkg_volume_cm3','tw_start_h','tw_end_h')
 
@@ -191,7 +210,7 @@ def custom_plan(payload:CustomPlanRequest):
     if not health()['ready']:raise HTTPException(503,'Trained V2 artifacts are missing.')
     try:
         manifest,base=custom_manifest(payload)
-        return execute_plan(payload,manifest,base)
+        return public_dispatch(execute_plan(payload,manifest,base))
     except (ValueError,TypeError,KeyError,RuntimeError,FileNotFoundError) as exc:raise HTTPException(422,str(exc)) from exc
 
 @app.get('/api/v2/template')
@@ -216,6 +235,9 @@ def brand_logo():
     return FileResponse(ROOT/'assets'/'logo.gif',media_type='image/gif')
 
 @app.get('/research')
+def research_home():
+    return FileResponse(WEB/'research.html')
+
 @app.get('/')
 def home():
     return FileResponse(WEB/'index.html')

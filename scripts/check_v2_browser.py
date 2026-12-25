@@ -1,0 +1,120 @@
+"""Optional real-browser acceptance checks for the local V2 product.
+
+Requires Playwright and the local V2 bundle, not a browser package for customers.
+The test deliberately blocks OSM tile requests to prove the actual labelled
+offline map works, then mocks a successful tile response to exercise switching.
+It never downloads map tiles from the public service.
+"""
+from __future__ import annotations
+import argparse
+import base64
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+
+ROOT=Path(__file__).resolve().parents[1]
+TRANSPARENT_PNG=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+
+def check(chromium_path=None,port=8765,screenshot_dir=None):
+    from playwright.sync_api import sync_playwright
+    address=f'http://127.0.0.1:{port}'
+    log=tempfile.TemporaryFile()
+    server=subprocess.Popen([sys.executable,'-m','uvicorn','src.serving.v2_api:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,stdout=log,stderr=subprocess.STDOUT)
+    try:
+        for _ in range(80):
+            try:
+                with urlopen(address+'/health',timeout=1) as r:
+                    if r.status==200:break
+            except OSError:time.sleep(.25)
+        else:raise RuntimeError('Local server did not start.')
+        with sync_playwright() as playwright:
+            options={'headless':True}
+            if chromium_path:options.update(executable_path=chromium_path,args=['--no-sandbox','--no-zygote','--disable-dev-shm-usage'])
+            browser=playwright.chromium.launch(**options)
+            page=browser.new_page(viewport={'width':1440,'height':1250},accept_downloads=True)
+            issues=[];tiles=[];product_requests=[]
+            page.on('pageerror',lambda error:issues.append(str(error)))
+            page.on('request',lambda r:(tiles.append(r.url) if 'tile.openstreetmap.org' in r.url else product_requests.append(r.url)))
+            pattern='https://tile.openstreetmap.org/**'
+            page.route(pattern,lambda route:route.abort())
+            def solved():
+                page.wait_for_function("document.getElementById('notice').textContent.includes('Dispatch plan generated')",timeout=90000)
+            def shot(name):
+                if screenshot_dir:page.screenshot(path=str(Path(screenshot_dir)/name),full_page=True)
+            if screenshot_dir:Path(screenshot_dir).mkdir(parents=True,exist_ok=True)
+            page.goto(address,wait_until='domcontentloaded');solved();page.wait_for_selector('.local-map-label')
+            assert page.locator('#map-wrap').get_attribute('data-mode')=='offline'
+            assert page.locator('.local-map-label').count()>5
+            assert page.locator('.route-marker').count()>2
+            assert all(word not in page.locator('body').inner_text() for word in ['LinearSVR','Lasso','OR-Tools','PPO','Model laboratory'])
+            assert not any('/api/v2/metrics' in u or u.endswith('/api/v2/catalog') for u in product_requests)
+            assert ':' in page.locator('#kpis strong').nth(1).inner_text()
+            shot('01_named_offline.png')
+            # Test online-provider interaction against one local mock image. This
+            # checks the switching contract, not public-provider reachability.
+            page.unroute(pattern);page.route(pattern,lambda route:route.fulfill(status=200,content_type='image/png',body=TRANSPARENT_PNG))
+            page.locator('#street-map').click()
+            page.wait_for_function("document.getElementById('map-status').textContent.includes('Street basemap')")
+            assert page.locator('#map-wrap').get_attribute('data-mode')=='street'
+            page.locator('#offline-map').click()
+            page.locator('#baseline').click()
+            assert page.locator('#baseline').get_attribute('aria-pressed')=='true'
+            page.locator('#stops-table tr').first.click();page.wait_for_selector('.leaflet-popup');page.locator('#fit').click()
+            # Unequal capacities, route filtering, cost and exports.
+            page.locator('#vehicles').fill('3');page.locator('#individual').check()
+            for i,value in enumerate([200,170,160]):page.locator(f'#vehicle-capacity-{i}').fill(str(value))
+            page.locator('#run').click();solved()
+            assert page.locator('#vehicle-cards .vehicle-card').count()>=2
+            page.locator('#vehicle-filter').select_option('Vehicle 1')
+            assert '/' in page.locator('#visible-stops').inner_text()
+            page.locator('#cost-panel summary').click();page.locator('#hour-cost').fill('100')
+            assert 'EGP' in page.locator('#cost-total').inner_text()
+            with page.expect_download() as event:page.locator('#download').click()
+            data=json.loads(Path(event.value.path()).read_text());assert 'tier1_model' not in data and 'tier2_model' not in data
+            with page.expect_download() as event:page.locator('#download-csv').click()
+            assert 'estimated_arrival' in Path(event.value.path()).read_text()
+            shot('02_unequal_fleet.png')
+            # Manual local creation; no new third-party tile requests.
+            page.locator('#input-mode').select_option('manual');page.wait_for_timeout(500)
+            bbox=page.locator('#map').bounding_box();before=len(tiles)
+            for dx,dy in [(0,0),(-90,45),(100,-60),(55,70)]:
+                page.mouse.click(bbox['x']+bbox['width']/2+dx,bbox['y']+bbox['height']/2+dy);page.wait_for_timeout(150)
+            assert page.locator('#draft-table tr').count()==3
+            page.locator('#draft-table input[aria-label="M001 packages"]').fill('2')
+            page.locator('#draft-table input[aria-label="M001 volume"]').fill('16')
+            page.locator('#draft-table input[aria-label="M001 start"]').fill('09:30')
+            page.locator('#draft-table input[aria-label="M001 end"]').fill('11:00')
+            page.locator('#manual-time').fill('10:00')
+            page.locator('#vehicles').fill('1')
+            shot('03_manual_draft.png')
+            page.locator('#run').click();solved()
+            assert len(tiles)==before and page.locator('#map-wrap').get_attribute('data-mode')=='offline'
+            assert page.locator('#stops-table tr').count()==3
+            shot('04_manual_dispatch.png')
+            # CSV sample input is also local and contains no reference truth.
+            page.locator('#input-mode').select_option('custom');page.locator('#sample').click()
+            page.wait_for_function("document.getElementById('csv-info').textContent.includes('Synthetic sample loaded')")
+            before=len(tiles);page.locator('#run').click();solved();assert len(tiles)==before
+            page.locator('#theme').click();shot('05_dark.png')
+            page.set_viewport_size({'width':390,'height':844});page.wait_for_timeout(300)
+            assert page.evaluate('document.documentElement.scrollWidth-innerWidth')==0
+            shot('06_mobile.png')
+            # Actual research page is separately served, not a hidden product tab.
+            page.goto(address+'/research');page.wait_for_selector('#model-results table')
+            assert page.locator('#model-results table').count()==3
+            assert page.locator('#map').count()==0
+            page.locator('button[data-page=dataset]').click();page.wait_for_selector('#data-results .panel')
+            assert not issues,issues
+            browser.close()
+            print('PASS: named offline map, online-layer switch (mocked), product/research separation, unequal fleet, manual map editing, local CSV, ETA, costs, exports, dark/mobile.')
+    finally:
+        server.terminate()
+        try:server.wait(timeout=10)
+        except subprocess.TimeoutExpired:server.kill();server.wait()
+        log.close()
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--chromium-path');p.add_argument('--port',type=int,default=8765);p.add_argument('--screenshot-dir');a=p.parse_args();check(a.chromium_path,a.port,a.screenshot_dir)

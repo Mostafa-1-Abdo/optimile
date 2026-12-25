@@ -23,7 +23,7 @@ class V2PipelineTests(unittest.TestCase):
         edges=[(i,j) for i in range(len(coords)) for j in range(len(coords)) if 0<np.linalg.norm(coords[i]-coords[j])<.0051]
         graph={'coords':coords,'rows':np.array([i for i,j in edges]),'cols':np.array([j for i,j in edges]),'base_seconds':np.full(len(edges),90.)}
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);dataset=root/'data'
+            root=Path(tmp);dataset=root/'data'/'egypt_sim_pilot';dataset.parent.mkdir()
             generate_dataset(graph,dataset,routes=16,min_stops=3,max_stops=5,seed=4,osm_source='unit fixture')
             _,cases=read_cases(dataset)
             m,base,ref=next(c for c in cases if c[0].split=='test')
@@ -57,6 +57,34 @@ class V2PipelineTests(unittest.TestCase):
                 self.assertEqual(fleet['status'],'feasible')
                 assigned=[s for v in fleet['plan']['vehicle_routes'] if v['used'] for s in v['diagnostic_schedule']['stops']]
                 self.assertEqual({s['stop_id'] for s in assigned},{s.stop_id for s in m.stops})
+                from fastapi.testclient import TestClient
+                from unittest.mock import patch
+                from src.serving.v2_api import app
+                import gzip
+                np.savez_compressed(dataset.parent/'cairo_osm_road_graph_odbl.npz',**graph)
+                (dataset.parent/'cairo_basemap.json.gz').write_bytes(gzip.compress(b'{"schema_version":1,"labels":[]}'))
+                with patch.dict('os.environ',{'OPTIMILE_V2_ARTIFACTS':str(art),'OPTIMILE_V2_DATA':str(dataset.parent)}):
+                    client=TestClient(app)
+                    self.assertTrue(client.get('/health').json()['ready'])
+                    self.assertNotIn('metadata',client.get('/api/v2/dispatch/catalog').json())
+                    self.assertEqual(client.get('/api/v2/basemap').json()['schema_version'],1)
+                    route=client.post('/api/v2/plan',json={'route_id':m.route_id,'vehicle_count':2,'vehicle_capacities_cm3':[1000000,500000]})
+                    self.assertEqual(route.status_code,200)
+                    plan=route.json()
+                    self.assertEqual(plan['departure_time'],m.departure_time)
+                    self.assertNotIn('tier1_model',plan)
+                    self.assertNotIn('tier2_model',plan)
+                    self.assertNotIn('tier3_method',plan)
+                    self.assertEqual([v['capacity_cm3'] for v in plan['plan']['vehicle_routes']],[1000000.,500000.])
+                    failure=client.post('/api/v2/plan',json={'route_id':m.route_id,'vehicle_count':2,'vehicle_capacities_cm3':[1]})
+                    self.assertEqual(failure.status_code,422)
+                    cap=client.post('/api/v2/plan',json={'route_id':m.route_id,'capacity_cm3':1}).json()
+                    self.assertEqual(cap['status'],'no_solution_found')
+                    template=client.get('/api/v2/template')
+                    custom=client.post('/api/v2/custom-plan',json={'stops_csv':template.text,'depot_lat':float(template.headers['x-depot-lat']),'depot_lng':float(template.headers['x-depot-lng']),'departure_date':template.headers['x-departure-date'],'departure_time':template.headers['x-departure-time']})
+                    self.assertEqual(custom.status_code,200)
+                    self.assertIsNone(custom.json()['simulated_reference_drive_seconds'])
+                    self.assertEqual(custom.json()['input_kind'],'other')
             from dataclasses import replace
             invalid=replace(m,depot=replace(m.depot,lat=29))
             with self.assertRaisesRegex(ValueError,'outside supported|Outside supported'):
@@ -70,6 +98,9 @@ class V2PipelineTests(unittest.TestCase):
             c=TestClient(app)
             self.assertEqual(c.get('/').status_code,200)
             self.assertEqual(c.get('/research').status_code,200)
+            self.assertIn('Model laboratory',c.get('/research').text)
+            self.assertNotIn('Model laboratory',c.get('/').text)
+            self.assertNotIn('PPO',c.get('/').text)
             self.assertEqual(c.get('/static/v2/vendor/leaflet/leaflet.js').status_code,200)
             self.assertEqual(c.get('/static/v2/map.js').status_code,200)
             self.assertEqual(c.get('/api/v2/basemap').status_code,404)

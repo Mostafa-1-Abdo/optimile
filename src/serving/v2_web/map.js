@@ -2,7 +2,7 @@
    request the external OSM service. No delivery records are transmitted. */
 "use strict";
 window.DispatchMap=(()=>{
-  let map,tiles,roads,baseLayers,baseLabels,baseMapData,baseRenderer,routeLayers,baseline,markers,activeData,activeMode="offline",tileFailures=0,selectedVehicle="",compare=false,bounds=null;
+  let map,tiles,roads,baseLayers,baseLabels,baseMapData,baseRenderer,routeLayers,baseline,markers,activeData,activeMode="offline",tileFailures=0,selectedVehicle="",compare=false,bounds=null,draftLayer,draftMode=false,draftClick=null,draftMove=null,draftBounds=null;
   const q=id=>document.getElementById(id);
   const node=(tag,cls,label)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(label!==undefined)n.textContent=label;return n;};
   const asLatLng=path=>path.map(([lng,lat])=>[lat,lng]);
@@ -18,7 +18,7 @@ window.DispatchMap=(()=>{
     roads=L.featureGroup().addTo(map);baseLayers=L.featureGroup().addTo(map);baseLabels=L.featureGroup().addTo(map);
     routeLayers=L.featureGroup().addTo(map);
     baseline=L.featureGroup().addTo(map);
-    markers=L.featureGroup().addTo(map);
+    markers=L.featureGroup().addTo(map);draftLayer=L.featureGroup().addTo(map);map.on("click",e=>{if(draftMode&&draftClick)draftClick(e.latlng.lat,e.latlng.lng);});
     // Correct OSM attribution; keep it visible even in offline mode.
     map.attributionControl.setPrefix('Leaflet');
     map.attributionControl.addAttribution('© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>');
@@ -40,7 +40,7 @@ window.DispatchMap=(()=>{
     map.on("zoomend moveend",drawLabels);
     fetch("/api/v2/basemap").then(r=>{if(!r.ok)throw Error("Offline names unavailable");return r.json();}).then(data=>{baseMapData=data;drawBase();if(activeMode==="offline"){showLocal();status("Named Cairo street map · offline");}}).catch(()=>{});
 
-    new ResizeObserver(()=>{if(map&&q("map").offsetWidth)map.invalidateSize({pan:false});}).observe(q("map"));
+    new ResizeObserver(()=>{if(map&&q("map").offsetWidth)map.invalidateSize({pan:true,animate:false});}).observe(q("map"));
   }
   function setMode(mode,failed=false){
     setup();activeMode=mode;
@@ -109,7 +109,10 @@ window.DispatchMap=(()=>{
     if(!p.depot){
       detail.append(node("p",null,`${p.vehicle||"Unassigned"} · sequence ${p.order??"—"}`),
         node("p",null,`${p.packages??"—"} packages · ${Number.isFinite(p.service_seconds)?(p.service_seconds/60).toFixed(1)+" min service":"—"}`));
-      if(p.has_time_window)detail.append(node("p",null,`Window ${p.tw_start_h?.toFixed(1)}–${p.tw_end_h?.toFixed(1)} h after departure`));
+      const schedule=activeData?.plan?.vehicle_routes?.find(v=>v.vehicle_id===p.vehicle)?.schedule||activeData?.plan?.vehicle_routes?.find(v=>v.vehicle_id===p.vehicle)?.diagnostic_schedule||activeData?.plan?.schedule;
+      const arrival=schedule?.stops?.find(s=>s.stop_id===p.id)?.arrival_seconds;
+      if(Number.isFinite(arrival)&&activeData?.departure_time){const [h,m]=activeData.departure_time.split(":").map(Number);const total=h*60+m+Math.round(arrival/60);detail.append(node("p",null,"ETA "+String(Math.floor(total/60)%24).padStart(2,"0")+":"+String(total%60).padStart(2,"0")+(total>=1440?" +"+Math.floor(total/1440)+"d":"")));}
+      if(p.has_time_window&&activeData?.departure_time){const [h,m]=activeData.departure_time.split(":").map(Number);const fmt=offset=>{const total=h*60+m+Math.round(offset*60),within=((total%1440)+1440)%1440;return String(Math.floor(within/60)).padStart(2,"0")+":"+String(within%60).padStart(2,"0")+(total>=1440?" +"+Math.floor(total/1440)+"d":"");};detail.append(node("p",null,`Window ${fmt(p.tw_start_h)}–${fmt(p.tw_end_h)}`));}
     }
     return detail;
   }
@@ -145,7 +148,7 @@ window.DispatchMap=(()=>{
     }
   }
   function render(data,baselineEnabled=false){
-    setup();const newInput=!activeData||activeData.route_id!==data.route_id||activeData.input_kind!==data.input_kind;
+    setup();draftMode=false;draftLayer.clearLayers();q("map-wrap").classList.remove("is-editing");const newInput=!activeData||activeData.route_id!==data.route_id||activeData.input_kind!==data.input_kind;
     if(data.input_kind!=="simulation")setMode("offline");
     activeData=data;compare=baselineEnabled;selectedVehicle="";
     roads.clearLayers();
@@ -158,9 +161,29 @@ window.DispatchMap=(()=>{
     else if(newInput)setMode("street");
     else setMode(activeMode);
   }
+  function beginDraft(extent,onClick,onMove){
+    setup();draftMode=true;draftClick=onClick;draftMove=onMove;activeData=null;
+    routeLayers.clearLayers();baseline.clearLayers();markers.clearLayers();draftLayer.clearLayers();selectedVehicle="";compare=false;
+    setMode("offline");q("map-wrap").classList.add("is-editing");q("map-empty").hidden=true;
+    draftBounds=L.latLngBounds([[extent.south,extent.west],[extent.north,extent.east]]);bounds=draftBounds;
+    map.invalidateSize({pan:true,animate:false});fit();requestAnimationFrame(()=>{if(draftMode){map.invalidateSize({pan:true,animate:false});map.fitBounds(draftBounds,{padding:[32,32],animate:false});}});status("Draft mode · click a street within the outlined service area");
+  }
+  function renderDraft(depot,stops){
+    if(!draftMode)return;
+    draftLayer.clearLayers();
+    if(draftBounds)L.rectangle(draftBounds,{color:"#0d8e7e",weight:2,dashArray:"8 5",fill:false,interactive:false}).addTo(draftLayer);
+    for(const [p,label,isDepot] of [...(depot?[[depot,"D",true]]:[]),...stops.map((p,i)=>[p,String(i+1),false])]){
+      const icon=node("div",isDepot?"map-pin depot-pin":"map-pin stop-pin",label);icon.style.setProperty("--pin",isDepot?"#172d44":"#2bc9aa");
+      const m=L.marker([p.lat,p.lng],{draggable:true,icon:L.divIcon({html:icon,className:"route-marker",iconSize:[26,26],iconAnchor:[13,13]}),title:isDepot?"Move depot":"Move "+p.id});
+      m.on("dragend",()=>{const point=m.getLatLng();if(draftMove)draftMove(isDepot?"DEPOT":p.id,point.lat,point.lng);});m.addTo(draftLayer);
+    }
+    const all=[...(depot?[depot]:[]),...stops];bounds=all.length?L.latLngBounds(all.map(p=>[p.lat,p.lng])):draftBounds;
+    q("legend").replaceChildren(node("span",null,"◆ Draft depot"),node("span",null,"● Draft delivery stops"),node("span",null,"╌ Supported routing area"));
+  }
+  function endDraft(){if(draftMode){draftMode=false;draftLayer.clearLayers();q("map-wrap").classList.remove("is-editing");}}
   function setCompare(value){compare=value;draw();}
   function selectVehicle(name){selectedVehicle=name;draw();fit();}
   function focusStop(id){if(!activeData)return;let m=markers.getLayers().find(x=>x._optimileStop===id);if(!m){selectedVehicle="";draw();m=markers.getLayers().find(x=>x._optimileStop===id);}if(m){map.setView(m.getLatLng(),Math.max(15.5,map.getZoom()),{animate:false});m.openPopup();}}
   function resize(){if(map&&q("map").offsetWidth)map.invalidateSize({pan:false});}
-  return {render,fit,setCompare,selectVehicle,focusStop,resize,themeChanged};
+  return {render,fit,setCompare,selectVehicle,focusStop,resize,themeChanged,beginDraft,renderDraft,endDraft};
 })();

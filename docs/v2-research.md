@@ -1,15 +1,10 @@
-# OptiMile V2: quickstart and Egypt pilot checklist
+# OptiMile V2: research and real-data intake
 
-This branch is an experimental research foundation, **not a new trained or deployed Egyptian release**. Keep V1 stable until the new data contract and original model artifacts have been tested. The existing examples are for software checks; they are not delivery-company data or evidence of savings.
+This branch contains a trained **synthetic Egyptian pilot**, not a deployment validated on actual courier operations. The following fixture workflows are independent matrix-level research and data-intake checks. Figures from fixtures are not measured business savings.
 
-## Local visual dashboard (recommended first)
+## Separate research workspace
 
-```bash
-python -m pip install -r requirements-v2-ui.txt
-python -m streamlit run src/serving/research_dashboard.py --server.address 127.0.0.1 --server.port 8502 --browser.gatherUsageStats false
-```
-
-Open `http://localhost:8502`. The Fleet demo opens with a computed toy allocation for two unequal-capacity vehicles. For a more illustrative exercise, select **Fleet playground demo** (nine fictional stops, three vehicles), expand **Edit vehicle capacities** in the sidebar, and change one capacity to see the allocation or unassignable outcome. A vehicle schedule timeline distinguishes waiting and service. All generated values are fictional algorithm demonstration costs, never road observations. Switch to Single route demo for reference-matrix and cascading-gap comparisons; the single-route tab also exposes hard-window solving and schedule diagnostics. Data readiness shows the input coverage and matrix; Business impact lets you enter an explicit avoidable hourly cost. You can upload normalized JSON or a grouped stop CSV plus depot registry, choose the route, attach matrices or use a running **local** OSRM service, and supply a separate fleet JSON. Outputs can be downloaded as JSON. Visual lines are coordinate schematics, not road polylines; no tiles or Google API calls are made. All examples are deliberately labeled test fixtures. This dashboard does not load the three trained models, make external network requests or change the existing V1 dashboard. Keep it bound to loopback when working with private records.
+Use the local dispatch server described in [V2 product setup](v2-simulation.md), then open `http://127.0.0.1:8000/research` for model and dataset evaluation. The normal product URL omits research information. The older experimental Streamlit V2 UI was superseded by the product interface; matrix-level experiments remain available through the CLI and research API below.
 
 ## 1. Try the new features without credentials or trained model files
 
