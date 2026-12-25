@@ -220,6 +220,13 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             shot("02_multi_routes_in_progress.png")
             page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'complete'")
             assert page.locator("#replay-routes").is_visible()
+            # Route actions are real, sufficiently large buttons in both themes.
+            for selector in ("#reset-routes", "#replay-routes"):
+                assert page.locator(selector).bounding_box()["height"] >= 36
+                assert page.locator(selector).evaluate(
+                    "(b) => parseFloat(getComputedStyle(b).fontSize) >= 14 && "
+                    "parseFloat(getComputedStyle(b).borderTopWidth) >= 1"
+                )
             # An intentional replay is available even with reduced motion selected.
             page.emulate_media(reduced_motion="reduce")
             page.locator("#replay-routes").click()
