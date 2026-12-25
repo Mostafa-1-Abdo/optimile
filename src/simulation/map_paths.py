@@ -15,12 +15,17 @@ def route_lines(graph,manifest,sequences,*,max_background_edges=12000):
     nodes=(manifest.depot,*manifest.stops);positions=np.array([(p.lat,p.lng) for p in nodes]);distance,snapped=tree.query(positions*scale)
     if np.any(distance>150):raise ValueError('A delivery point is outside the supported road graph (150 m snap limit).')
     by_id={node:idx for node,idx in zip(manifest.node_ids,snapped)}
-    g=csr_matrix((w,(rows,cols)),shape=(n,n));paths=[]
+    g=csr_matrix((w,(rows,cols)),shape=(n,n));paths=[];predecessors={}
     for label,order,color in sequences:
         if any(node not in by_id for node in order):raise ValueError('Route contains unknown nodes.')
         poly=[]
         for a,b in zip(order,order[1:]):
-            start,end=int(by_id[a]),int(by_id[b]);_,pred=dijkstra(g,directed=True,indices=start,return_predecessors=True)
+            start,end=int(by_id[a]),int(by_id[b])
+            if start not in predecessors:
+                _,pred=dijkstra(g,directed=True,indices=start,return_predecessors=True)
+                if len(predecessors)>=128:predecessors.pop(next(iter(predecessors)))
+                predecessors[start]=pred
+            pred=predecessors[start]
             seq=[end];cur=end
             while cur!=start:
                 cur=int(pred[cur])

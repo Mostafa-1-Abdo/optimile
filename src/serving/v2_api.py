@@ -147,11 +147,16 @@ def execute_plan(payload,manifest,base,reference=None):
            'tw_start_h':s.tw_start_h,'tw_end_h':s.tw_end_h,'service_seconds':result['predicted_service_seconds'][s.stop_id],**assignment.get(s.stop_id,{})} for s in manifest.stops]]
     graph_path=data_root()/'cairo_osm_road_graph_odbl.npz'
     if graph_path.is_file():
-        result['map']=route_lines(_graph(str(graph_path),graph_path.stat().st_mtime_ns),manifest,sequences,max_background_edges=30000)
+        # The bundled wide basemap provides background cartography; avoid
+        # repeatedly transferring tens of thousands of redundant road segments.
+        labelled=(data_root()/'cairo_basemap.json.gz').is_file()
+        include_baseline=bool(manifest.driver_order and payload.vehicle_count==1 and reference is not None)
+        geometry_sequences=sequences+([('Simulated driver',manifest.driver_order,'#8b9db6')] if include_baseline else [])
+        result['map']=route_lines(_graph(str(graph_path),graph_path.stat().st_mtime_ns),manifest,geometry_sequences,max_background_edges=5000 if labelled else 16000)
         result['map']['scope']='Static OSM road geometry; no live navigation.'
-        if manifest.driver_order and payload.vehicle_count==1 and reference is not None:
-            baseline=route_lines(_graph(str(graph_path),graph_path.stat().st_mtime_ns),manifest,[('Simulated driver',manifest.driver_order,'#8b9db6')],max_background_edges=1)
-            result['map']['baseline']=baseline['paths'][0] if baseline['paths'] else None
+        if include_baseline:
+            result['map']['baseline']=next((path for path in result['map']['paths'] if path['vehicle']=='Simulated driver'),None)
+            result['map']['paths']=[path for path in result['map']['paths'] if path['vehicle']!='Simulated driver']
     else:result['map']=None
     result['input_kind']=manifest.source_kind
     result['departure_date']=manifest.departure_date

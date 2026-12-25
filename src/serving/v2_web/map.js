@@ -2,7 +2,7 @@
    request the external OSM service. No delivery records are transmitted. */
 "use strict";
 window.DispatchMap=(()=>{
-  let map,tiles,roads,baseLayers,baseLabels,baseMapData,baseRenderer,routeLayers,baseline,markers,activeData,activeMode="offline",tileFailures=0,selectedVehicle="",compare=false,bounds=null,draftLayer,draftMode=false,draftClick=null,draftMove=null,draftBounds=null;
+  let map,tiles,roads,baseLayers,baseLabels,baseMapData,baseRenderer,routeLayers,baseline,markers,activeData,activeMode="offline",tileFailures=0,selectedVehicle="",compare=false,bounds=null,draftLayer,draftMode=false,draftClick=null,draftMove=null,draftBounds=null,lastMapWidth=0,resizeTimer=null;
   const q=id=>document.getElementById(id);
   const node=(tag,cls,label)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(label!==undefined)n.textContent=label;return n;};
   const asLatLng=path=>path.map(([lng,lat])=>[lat,lng]);
@@ -40,7 +40,7 @@ window.DispatchMap=(()=>{
     map.on("zoomend moveend",drawLabels);
     fetch("/api/v2/basemap").then(r=>{if(!r.ok)throw Error("Offline names unavailable");return r.json();}).then(data=>{baseMapData=data;drawBase();if(activeMode==="offline"){showLocal();status("Named Cairo street map · offline");}}).catch(()=>{});
 
-    new ResizeObserver(()=>{if(map&&q("map").offsetWidth)map.invalidateSize({pan:true,animate:false});}).observe(q("map"));
+    new ResizeObserver(()=>{const width=q("map").offsetWidth;if(!map||!width)return;const substantiallyChanged=lastMapWidth>0&&Math.abs(width-lastMapWidth)/lastMapWidth>.15;lastMapWidth=width;map.invalidateSize({pan:true,animate:false});if(substantiallyChanged&&bounds&&!draftMode){clearTimeout(resizeTimer);resizeTimer=setTimeout(fit,100);}}).observe(q("map"));
   }
   function setMode(mode,failed=false){
     setup();activeMode=mode;
@@ -91,7 +91,7 @@ window.DispatchMap=(()=>{
     const zoom=map.getZoom(),visible=map.getBounds().pad(.02),occupied=new Set(),seen=new Set();let count=0;
     for(const item of baseMapData.labels){
       if(zoom+.2<item.zoom||!visible.contains(item.coordinates))continue;
-      const pixel=map.latLngToContainerPoint(item.coordinates),key=Math.floor(pixel.x/126)+":"+Math.floor(pixel.y/33);
+      const pixel=map.latLngToContainerPoint(item.coordinates),key=Math.floor(pixel.x/145)+":"+Math.floor(pixel.y/36);
       if(occupied.has(key)||seen.has(item.name))continue;
       occupied.add(key);seen.add(item.name);
       const tag=node("div","local-map-label "+item.kind,item.name);tag.dir="auto";
@@ -137,7 +137,7 @@ window.DispatchMap=(()=>{
     if(compare&&data.map?.baseline&&!selectedVehicle)L.polyline(asLatLng(data.map.baseline.path),{color:"#475569",weight:3.5,dashArray:"8 7",opacity:.85,interactive:false}).addTo(baseline);
     for(const p of points)if(p.depot||!selectedVehicle||p.vehicle===selectedVehicle)marker(p).addTo(markers);
     const visible=points.filter(p=>p.depot||!selectedVehicle||p.vehicle===selectedVehicle);
-    bounds=visible.length?L.latLngBounds(visible.map(p=>[p.lat,p.lng])):null;
+    const vertices=visible.map(p=>[p.lat,p.lng]);for(const route of data.map?.paths||[])if(!selectedVehicle||route.vehicle===selectedVehicle)vertices.push(...asLatLng(route.path));if(compare&&data.map?.baseline&&!selectedVehicle)vertices.push(...asLatLng(data.map.baseline.path));bounds=vertices.length?L.latLngBounds(vertices):null;
     const leg=q("legend");leg.replaceChildren(node("span",null,"◆ Depot"));
     if(compare&&data.map?.baseline)leg.append(node("span",null,"╌ Driver baseline"));
     for(const r of data.routes){
@@ -181,7 +181,7 @@ window.DispatchMap=(()=>{
     q("legend").replaceChildren(node("span",null,"◆ Draft depot"),node("span",null,"● Draft delivery stops"),node("span",null,"╌ Supported routing area"));
   }
   function endDraft(){if(draftMode){draftMode=false;draftLayer.clearLayers();q("map-wrap").classList.remove("is-editing");}}
-  function setCompare(value){compare=value;draw();}
+  function setCompare(value){compare=value;draw();if(value)fit();}
   function selectVehicle(name){selectedVehicle=name;draw();fit();}
   function focusStop(id){if(!activeData)return;let m=markers.getLayers().find(x=>x._optimileStop===id);if(!m){selectedVehicle="";draw();m=markers.getLayers().find(x=>x._optimileStop===id);}if(m){map.setView(m.getLatLng(),Math.max(15.5,map.getZoom()),{animate:false});m.openPopup();}}
   function resize(){if(map&&q("map").offsetWidth)map.invalidateSize({pan:false});}

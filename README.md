@@ -32,7 +32,7 @@ The launcher creates an isolated V2 environment, installs only the dependencies 
 - **Plan an open route:** optimize one or multiple vehicles, including individual capacity limits and optional hard delivery windows.
 - **Inspect routes:** labelled Cairo street map with pan, zoom, fit-to-route, numbered stop popups, per-vehicle filtering and an optional simulated-driver comparison for demo routes.
 - **Use it offline:** bundled named OpenStreetMap cartography works without external map requests. An optional online Street layer requests visible OSM tiles where network access is available. Custom inputs default to offline.
-- **Review dispatch:** estimated driving time, completion, per-stop arrival clock times, service/waiting time, late-window diagnostics, optional time-cost assumptions, CSV and JSON export.
+- **Review dispatch:** estimated driving time, completion, per-stop arrival clock times, service/waiting time, late-window diagnostics, optional time-cost assumptions, CSV and JSON export, and optional saved plans stored only in your current browser.
 - **Appearance:** light and dark modes. Research metrics are deliberately absent from the normal dispatch interface; the separate local `/research` page is intended for experimentation.
 
 ## Project organization

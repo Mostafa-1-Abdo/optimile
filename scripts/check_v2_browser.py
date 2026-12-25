@@ -95,6 +95,19 @@ def check(chromium_path=None,port=8765,screenshot_dir=None):
             assert len(tiles)==before and page.locator('#map-wrap').get_attribute('data-mode')=='offline'
             assert page.locator('#stops-table tr').count()==3
             shot('04_manual_dispatch.png')
+            page.locator('#save-current').click();page.locator('#save-name').fill('QA private dispatch')
+            page.locator('#save-form button[type="submit"]').click()
+            assert page.locator('#saved-results .saved-card').count()==1
+            page.reload(wait_until='domcontentloaded');solved()
+            assert page.locator('#saved-results .saved-card').count()==1
+            before=len(tiles);page.locator('#saved-results button',has_text='Open plan').click()
+            assert 'Saved dispatch restored' in page.locator('#notice').inner_text()
+            assert len(tiles)==before and page.locator('#map-wrap').get_attribute('data-mode')=='offline'
+            assert page.locator('#stops-table tr').count()==3
+            shot('04b_saved_dispatch.png')
+            page.on('dialog',lambda dialog:dialog.accept())
+            page.locator('#saved-results button',has_text='Delete').click()
+            assert page.locator('#saved-results .saved-card').count()==0
             # CSV sample input is also local and contains no reference truth.
             page.locator('#input-mode').select_option('custom');page.locator('#sample').click()
             page.wait_for_function("document.getElementById('csv-info').textContent.includes('Synthetic sample loaded')")
@@ -110,7 +123,7 @@ def check(chromium_path=None,port=8765,screenshot_dir=None):
             page.locator('button[data-page=dataset]').click();page.wait_for_selector('#data-results .panel')
             assert not issues,issues
             browser.close()
-            print('PASS: named offline map, online-layer switch (mocked), product/research separation, unequal fleet, manual map editing, local CSV, ETA, costs, exports, dark/mobile.')
+            print('PASS: named offline map, online-layer switch (mocked), product/research separation, unequal fleet, manual map editing, local saved dispatches, local CSV, ETA, costs, exports, dark/mobile.')
     finally:
         server.terminate()
         try:server.wait(timeout=10)

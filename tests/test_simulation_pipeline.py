@@ -103,6 +103,7 @@ class V2PipelineTests(unittest.TestCase):
             self.assertNotIn('PPO',c.get('/').text)
             self.assertEqual(c.get('/static/v2/vendor/leaflet/leaflet.js').status_code,200)
             self.assertEqual(c.get('/static/v2/map.js').status_code,200)
+            self.assertEqual(c.get('/static/v2/saved.js').status_code,200)
             self.assertEqual(c.get('/api/v2/basemap').status_code,404)
             self.assertIn('OptiMile',c.get('/').text)
             self.assertEqual(c.get('/static/v2/app.js').status_code,200)
