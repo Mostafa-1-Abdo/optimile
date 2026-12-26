@@ -7,13 +7,13 @@
 
   Predict travel and service durations, optimize the delivery sequence, and turn a manifest into an actionable route plan.
 
-  [![Live demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://optimile.streamlit.app)
+  [![Live demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://optimile-v1.streamlit.app)
   [![CI](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml/badge.svg)](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml)
   [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](#quickstart)
   [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-reference)
   [![License MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-  [Live demo](https://optimile.streamlit.app) · [Quickstart](#quickstart) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
+  [Live demo](https://optimile-v1.streamlit.app) · [Quickstart](#quickstart) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
 </div>
 
 ## Overview
@@ -96,7 +96,7 @@ The separate 10-route check measures how routing quality changes when Tier 3 use
 
 ## Route Intelligence Dashboard
 
-[Open the live demo](https://optimile.streamlit.app).
+[Open the live demo](https://optimile-v1.streamlit.app).
 
 - Import a CSV manifest or enter stops manually; choose a supported depot and departure time.
 - Optimize the sequence and display estimated driving, service and total duration.
