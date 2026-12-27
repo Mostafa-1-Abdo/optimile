@@ -2,6 +2,54 @@
 
 This guide documents the V1 workflow without including the large datasets or trained models in Git. The figures in the README are historical experiment results; reproducing them requires the original compatible artifacts, split definitions and notebooks.
 
+## Quickstart
+
+Python 3.12 is recommended. Use the pinned serving libraries and compatible model artifacts.
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/Mostafa-1-Abdo/optimile.git
+cd optimile
+python -m venv .venv
+```
+
+Activate the environment with the command for your shell:
+
+- Windows Git Bash: `source .venv/Scripts/activate`
+- Windows PowerShell: `.\.venv\Scripts\Activate.ps1`
+- macOS/Linux: `source .venv/bin/activate`
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+### 2. Configure model artifacts
+
+The repository intentionally excludes trained models, history tables and full datasets. Prepare the eight serving files or configure trusted remote artifacts as described in [Serving artifacts](#serving-artifacts).
+
+### 3. Launch the dashboard
+
+```bash
+python -m streamlit run src/serving/dashboard.py
+```
+
+Open http://localhost:8501 and upload [`examples/sample_eval_route.csv`](../examples/sample_eval_route.csv) to run a realistic **162-stop manifest from the DLA7 depot**, exported from the Amazon challenge evaluation data. The departure field is prefilled with 15:45; the CSV is a reformatted subset with package-level data aggregated per stop. Its time-window bounds are placeholder zeros, not usable delivery deadlines. The file is intended for a functional inference demonstration, not an independent accuracy benchmark. Its input order is the manifest order, not necessarily the human driver's actual sequence.
+
+Required CSV columns: `stop_id`, `lat`, `lng`, `packages`, `volume_cm3`, `max_pkg_volume_cm3`. Optional: `station_code`, `departure_time`, `zone_id`, `has_time_window`, `tw_start_h`, `tw_end_h`.
+
+### 4. Run the API (optional)
+
+```bash
+python -m uvicorn src.serving.app:app --host 127.0.0.1 --port 8000
+```
+
+- Health: http://127.0.0.1:8000/health
+- Swagger UI: http://127.0.0.1:8000/docs
+- Endpoint reference and example: [README](../README.md#api-reference)
+
+For CPU-only container serving, see [API container](#api-container).
+
 ## Serving artifacts
 
 Place the following eight files under the repository root (or the directory specified by `OPTIMILE_DRIVE_ROOT`).
@@ -120,3 +168,12 @@ docker run --rm -p 8000:8000 --env-file .env optimile:local
 ```
 
 Open `http://localhost:8000/docs`; `/health` checks file availability and can report not-ready without models. Use a properly sized host and secure the API before public exposure. The public demo currently uses direct Streamlit inference; the separate API deployment remains an optional operational path.
+
+## Testing
+
+```bash
+python -m compileall -q src scripts tests
+python -m unittest discover -s tests -v
+```
+
+Tests exercise path resolution, reporting, service-time isolation and routing invariants without downloading or loading model artifacts. CI also builds the API Docker image and checks that health reports missing artifacts when started without models. Real-route benchmarks require the corresponding trained artifacts and evaluation datasets.

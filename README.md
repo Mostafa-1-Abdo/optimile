@@ -9,11 +9,11 @@
 
   [![Live demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://optimile-v1.streamlit.app)
   [![CI](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml/badge.svg)](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml)
-  [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](#quickstart)
+  [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](docs/reproducibility.md#quickstart)
   [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-reference)
   [![License MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-  [Live demo](https://optimile-v1.streamlit.app) · [Quickstart](#quickstart) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
+  [Live demo](https://optimile-v1.streamlit.app) · [Documentation](docs/reproducibility.md) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
 </div>
 
 ## Overview
@@ -98,61 +98,18 @@ The separate 10-route check measures how routing quality changes when Tier 3 use
 
 [Open the live demo](https://optimile-v1.streamlit.app).
 
-- Import a CSV manifest or enter stops manually; choose a supported depot and departure time.
+- Import a CSV manifest or enter stops manually; choose a supported depot and departure time. Try the included [162-stop evaluation manifest](examples/sample_eval_route.csv) for a functional demo.
 - Optimize the sequence and display estimated driving, service and total duration.
 - Compare estimated driving time against input order and Nearest Neighbor.
 - Inspect the interactive pydeck route map (including fullscreen and stop focus) and export the itinerary.
 
-The public Streamlit deployment runs the predictor directly in-process. The separate FastAPI backend and Docker image are available for local or dedicated-host serving; the API is **not** a separately deployed public endpoint. The existing demo should be smoke-tested before changing its repository binding.
+The public Streamlit deployment runs the predictor directly in-process. The separate FastAPI backend and Docker image are available for local or dedicated-host serving; the API is **not** a separately deployed public endpoint.
 
-## Quickstart
+## Local development
 
-### 1. Install the application
+The hosted demo needs no local installation. To run or extend V1 locally, use Python 3.12 with compatible trained model artifacts (not bundled in Git).
 
-Python 3.12 is recommended; the Docker image uses 3.12. Use the pinned serving libraries with compatible model artifacts.
-
-```bash
-git clone https://github.com/Mostafa-1-Abdo/optimile.git
-cd optimile
-python -m venv .venv
-# Windows Git Bash:
-source .venv/Scripts/activate
-# macOS/Linux: source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
-
-### 2. Obtain model artifacts
-
-The Git repository intentionally excludes the trained models, history tables and full datasets. A small evaluation-route manifest is included for demonstration. Populate `workspace/artifacts/tier1`, `tier2` and `tier3` with the eight required files, or configure access to a trusted Hugging Face model repository. See the [reproducibility and artifacts guide](docs/reproducibility.md#serving-artifacts) for the exact filenames and environment variables.
-
-### 3. Launch the dashboard
-
-```bash
-python -m streamlit run src/serving/dashboard.py
-```
-
-Open http://localhost:8501 and upload [`examples/sample_eval_route.csv`](examples/sample_eval_route.csv) to run a realistic **162-stop manifest from the DLA7 depot**, exported from the Amazon challenge evaluation data. The departure field is prefilled with 15:45; the CSV is a reformatted subset with package-level data aggregated per stop. Its time-window bounds are placeholder zeros, not usable delivery deadlines. The file is intended for a functional inference demonstration, not an independent accuracy benchmark. Its input order is the manifest order, not necessarily the human driver's actual sequence.
-
-Required CSV columns: `stop_id`, `lat`, `lng`, `packages`, `volume_cm3`, `max_pkg_volume_cm3`. Optional: `station_code`, `departure_time`, `zone_id`, `has_time_window`, `tw_start_h`, `tw_end_h`.
-
-### 4. Run the API (optional)
-
-```bash
-python -m uvicorn src.serving.app:app --host 127.0.0.1 --port 8000
-```
-
-- Health: http://127.0.0.1:8000/health
-- Swagger UI: http://127.0.0.1:8000/docs
-
-Or build a CPU-serving container, with local artifacts mounted read-only:
-
-```bash
-docker build -t optimile:local .
-# From the repository root (macOS/Linux); see the guide for Windows/remote artifacts.
-docker run --rm -p 8000:8000 -v "$(pwd)/workspace/artifacts:/app/workspace/artifacts:ro" optimile:local
-```
-
-See [data preparation, training, Docker and evaluation](docs/reproducibility.md) for the full offline workflow.
+The [reproducibility and deployment guide](docs/reproducibility.md) covers setup, artifact configuration, dashboard and API launch, Docker, data preparation, training and evaluation.
 
 ## API Reference
 
@@ -186,43 +143,34 @@ See [data preparation, training, Docker and evaluation](docs/reproducibility.md)
 
 ```text
 optimile/
-├── .github/workflows/        # CI: unit tests, dependency and Docker smoke checks
-├── assets/                   # Project branding
-├── data/                     # Raw & processed datasets (ignored)
-├── docs/                     # Reproducibility and artifact setup
-├── examples/                 # 162-stop evaluation-route CSV manifest
+├── .github/workflows/          # CI: unit tests, dependency and Docker smoke checks
+├── assets/                     # Project branding
+├── data/                       # Raw & processed datasets (ignored)
+├── docs/                       # Reproducibility and artifact setup
+├── examples/                   # 162-stop evaluation-route CSV manifest
 ├── notebooks/
-│   ├── tier1/                # Linear and tree-based travel-time experiments
-│   ├── tier2/                # Planned service-time experiments
-│   └── tier3/                # Behavior cloning, PPO and local search
-├── scripts/                  # Evaluation-route CSV export
+│   ├── tier1/                  # Linear and tree-based travel-time experiments
+│   ├── tier2/                  # Planned service-time experiments
+│   └── tier3/                  # Behavior cloning, PPO and local search
+├── scripts/                    # Evaluation-route CSV export
 ├── src/
-│   ├── prepare_data.py       # Route-level split and Parquet preparation
-│   ├── verify_data.py        # Dataset validation
-│   ├── inference/            # Feature engineering, three tiers, integration
-│   ├── pipeline/             # Configuration, paths, evaluation, MLflow
-│   └── serving/              # FastAPI, Streamlit and shared predictor
-├── tests/                    # Artifact-free regression and smoke tests
-├── workspace/                # Model artifacts, reports and MLflow (ignored)
-├── .env.example
-├── .dockerignore
-├── .gitignore
-├── Dockerfile
-├── LICENSE
-├── README.md
-├── requirements-serving.txt  # API/runtime
-├── requirements-training.txt # Additional offline training dependencies
-└── requirements.txt          # Dashboard + API/runtime
+│   ├── prepare_data.py         # Route-level split and Parquet preparation
+│   ├── verify_data.py          # Dataset validation
+│   ├── inference/              # Feature engineering, three tiers, integration
+│   ├── pipeline/               # Configuration, paths, evaluation, MLflow
+│   └── serving/                # FastAPI, Streamlit and shared predictor
+├── tests/                      # Artifact-free regression and smoke tests
+├── workspace/                  # Model artifacts, reports and MLflow (ignored)
+├── Dockerfile                  # CPU-only serving container
+├── requirements.txt            # Dashboard + API/runtime
+├── requirements-serving.txt    # API/runtime
+├── requirements-training.txt   # Additional training dependencies
+└── .env.example                # Runtime configuration template
 ```
 
 ## Testing
 
-```bash
-python -m compileall -q src scripts tests
-python -m unittest discover -s tests -v
-```
-
-Tests exercise path resolution, reporting, service-time isolation and routing invariants without downloading or loading model artifacts. CI also builds the API Docker image and checks that health reports missing artifacts when started without models. Real-route benchmarks require the corresponding trained artifacts and evaluation datasets.
+Artifact-free regression tests cover path resolution, reporting, service-time isolation and routing invariants. CI also builds the API container and checks its health response without models. [Run the tests locally](docs/reproducibility.md#testing). Real-route benchmarks require the matching model and evaluation artifacts.
 
 ## Limitations
 
