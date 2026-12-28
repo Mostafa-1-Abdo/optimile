@@ -1,8 +1,5 @@
 <div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
-    <img src="assets/logo-light.png" width="240" alt="OptiMile">
-  </picture>
+  <img src="assets/logo.gif" alt="OptiMile" width="380" />
 
   # OptiMile V2
 
@@ -63,13 +60,19 @@ offline route optimization, or offline live traffic is claimed.
 
 | Directory | Responsibility |
 | --- | --- |
+| `.github/workflows/` | Continuous integration and automated checks |
+| `assets/` | Project branding |
+| `docs/` | Setup, deployment, localization and research guides |
+| `examples/` | Example delivery manifests |
+| `scripts/` | V2 launch, model and browser-test utilities |
 | `src/localization/` | Portable route contracts, intake, adapters and data audits |
 | `src/simulation/` | Public-road simulation, model training, evaluation, map generation and V2 inference |
 | `src/routing/` | Classical and learned routing, fleet capacity, service windows and scheduling |
 | `src/serving/v2_api.py` | Local dispatch and research endpoints |
 | `src/serving/v2_web/` | Product UI and vendored Leaflet library |
 | `tests/` | Regression and V2 contract checks |
-| `data_v2/`, `workspace_v2/` | Externally distributed raw/processed data, models, evaluation and MLflow artifacts (ignored by Git) |
+| `data_v2/raw/`, `data_v2/processed/` | Separate V2 raw and processed datasets; only `.gitkeep` files tracked |
+| `workspace_v2/` | Model artifacts, evaluation reports and MLflow workspace; only `.gitkeep` tracked |
 
 The V2 branch contains only V2 application, training and research code. V1 notebooks, serving, training pipeline and deployment remain on the [main branch](https://github.com/Mostafa-1-Abdo/optimile/tree/main). Shared PPO layers remain under `src/routing/`. Legacy local `data/` and `workspace/` are ignored and never modified.
 
