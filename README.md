@@ -10,10 +10,10 @@
   [![Live demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://optimile-v1.streamlit.app)
   [![CI](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml/badge.svg)](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml)
   [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](docs/reproducibility.md#quickstart)
-  [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](#api-reference)
+  [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](docs/api.md)
   [![License MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-  [Live demo](https://optimile-v1.streamlit.app) · [Documentation](docs/reproducibility.md) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
+  [Live demo](https://optimile-v1.streamlit.app) · [Documentation](#documentation) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
 </div>
 
 ## Overview
@@ -105,40 +105,6 @@ The separate 10-route check measures how routing quality changes when Tier 3 use
 
 The public Streamlit deployment runs the predictor directly in-process. The separate FastAPI backend and Docker image are available for local or dedicated-host serving; the API is **not** a separately deployed public endpoint.
 
-## Local development
-
-The hosted demo needs no local installation. To run or extend V1 locally, use Python 3.12 with compatible trained model artifacts (not bundled in Git).
-
-The [reproducibility and deployment guide](docs/reproducibility.md) covers setup, artifact configuration, dashboard and API launch, Docker, data preparation, training and evaluation.
-
-## API Reference
-
-| Method | Endpoint | Description |
-| --- | --- | --- |
-| GET | `/health` | Checks presence of serving artifacts; not a model-accuracy or warmup guarantee |
-| GET | `/stations` | Lists supported US depot stations |
-| GET | `/routes` | Lists routes in the optional local route cache |
-| POST | `/predict/route` | Optimizes custom stops; one supported depot, 1–250 delivery stops |
-| POST | `/predict/by-id` | Optimizes a route from the optional cache |
-| GET | `/metrics/e2e` | Returns the saved offline evaluation report, if present |
-
-<details>
-<summary>Sample request — POST /predict/route</summary>
-
-```json
-{
-  "station": "DLA3",
-  "stops": [
-    {"stop_id": "S1", "lat": 34.015, "lng": -118.130, "packages": 2, "volume_cm3": 8000, "max_pkg_volume_cm3": 5000, "zone_id": "A-1.2B"},
-    {"stop_id": "S2", "lat": 34.022, "lng": -118.155, "packages": 1, "volume_cm3": 3000, "max_pkg_volume_cm3": 3000, "zone_id": "A-1.2C"},
-    {"stop_id": "S3", "lat": 34.009, "lng": -118.120, "packages": 4, "volume_cm3": 15000, "max_pkg_volume_cm3": 6000, "zone_id": "B-2.1A"},
-    {"stop_id": "S4", "lat": 34.030, "lng": -118.140, "packages": 1, "volume_cm3": 2500, "max_pkg_volume_cm3": 2500, "zone_id": "B-2.1A"}
-  ],
-  "seed": 42
-}
-```
-</details>
-
 ## Project Structure
 
 ```text
@@ -146,7 +112,7 @@ optimile/
 ├── .github/workflows/          # CI: unit tests, dependency and Docker smoke checks
 ├── assets/                     # Project branding
 ├── data/                       # Raw & processed datasets (ignored)
-├── docs/                       # Reproducibility and artifact setup
+├── docs/                       # Setup, reproducibility and API reference
 ├── examples/                   # 162-stop evaluation-route CSV manifest
 ├── notebooks/
 │   ├── tier1/                  # Linear and tree-based travel-time experiments
@@ -168,9 +134,13 @@ optimile/
 └── .env.example                # Runtime configuration template
 ```
 
-## Testing
+## Documentation
 
-Artifact-free regression tests cover path resolution, reporting, service-time isolation and routing invariants. CI also builds the API container and checks its health response without models. [Run the tests locally](docs/reproducibility.md#testing). Real-route benchmarks require the matching model and evaluation artifacts.
+| Guide | Contents |
+| --- | --- |
+| [Reproducibility & deployment](docs/reproducibility.md) | Local setup, model artifacts, data preparation, training, evaluation and Docker |
+| [API reference](docs/api.md) | FastAPI endpoints and example request |
+| [Testing](docs/reproducibility.md#testing) | Regression tests and CI smoke checks |
 
 ## Limitations
 
@@ -182,12 +152,7 @@ Artifact-free regression tests cover path resolution, reporting, service-time is
 
 ## Roadmap
 
-| Phase | Focus |
-| --- | --- |
-| V1 baseline | Reproducible setup, documented experiments, tests and stable deployment |
-| V2 localization | Identify or acquire representative Egyptian delivery data; build calibrated simulations where real data is unavailable; benchmark V1 transfer and retrain on local evidence |
-| Routing quality | Reduce cascading error; compare against strong classical baselines on larger test sets |
-| Operational extensions | Dynamic re-routing, traffic-aware inputs, multi-vehicle assignment and time-window constraints |
+Future development focuses on Egyptian localization (real data where available, calibrated simulation otherwise), reducing cascading error and benchmarking stronger routing baselines, and extending the system with traffic-aware, dynamic multi-vehicle routing and time-window constraints.
 
 ## Attribution & License
 

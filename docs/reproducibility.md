@@ -46,7 +46,7 @@ python -m uvicorn src.serving.app:app --host 127.0.0.1 --port 8000
 
 - Health: http://127.0.0.1:8000/health
 - Swagger UI: http://127.0.0.1:8000/docs
-- Endpoint reference and example: [README](../README.md#api-reference)
+- Endpoint reference and example: [API reference](api.md)
 
 For CPU-only container serving, see [API container](#api-container).
 
