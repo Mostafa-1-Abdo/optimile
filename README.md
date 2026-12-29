@@ -7,7 +7,7 @@
 
   Plan, optimize and adapt delivery routes across multiple vehicles using learned travel and service-time estimates, road-network routing and operational constraints.
 
-  [![Live demo](https://img.shields.io/badge/Live%20Demo-Railway-131415?style=flat-square&logo=railway&logoColor=white)](https://optimile-v2-production.up.railway.app/)
+  [![Live demo](https://img.shields.io/badge/Live%20Demo-131415?style=flat-square)](https://optimile-v2-production.up.railway.app/)
   [![CI](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml)
   [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](docs/v2-simulation.md#start-locally)
   [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://optimile-v2-production.up.railway.app/docs)
