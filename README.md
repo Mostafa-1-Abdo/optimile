@@ -1,161 +1,101 @@
 <div align="center">
   <img src="assets/logo.gif" alt="OptiMile" width="380" />
 
-  # OptiMile
+  # OptiMile V2
 
-  **Hybrid ML to RL Last Mile Routing System**
+  **Last-mile dispatch intelligence · Egypt pilot**
 
-  Predict travel and service durations, optimize the delivery sequence, and turn a manifest into an actionable route plan.
+  Plan delivery routes, allocate vehicles, model departure-to-stop timing, and inspect the resulting dispatch on an interactive street map.
 
-  [![Live demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](https://optimile-v1.streamlit.app)
-  [![CI](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml/badge.svg)](https://github.com/Mostafa-1-Abdo/optimile/actions/workflows/ci.yml)
-  [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](docs/reproducibility.md#quickstart)
-  [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](docs/api.md)
-  [![License MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
-
-  [Live demo](https://optimile-v1.streamlit.app) · [Documentation](#documentation) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap)
+  [Live demo](https://optimile-v2-production.up.railway.app/) · [User setup](docs/v2-simulation.md) · [Research & real-data intake](docs/v2-research.md) · [V1 source](https://github.com/Mostafa-1-Abdo/optimile/tree/v1) · [V1 live demo](https://optimile-v1.streamlit.app/)
 </div>
 
-## Overview
+> **Scope:** V2 is a simulation-trained pilot, available locally and as a hosted demo, built on public Cairo road geometry. Use fictional stops on the public demo; it may sleep when idle and sampled live traffic covers only part of the network. It is not validated on actual Egyptian courier operations. V1's original code and deployed demo remain unchanged.
 
-OptiMile is a route-intelligence research system for single-vehicle last-mile delivery. Distance alone is not a reliable measure of travel duration, and choosing a good sequence becomes difficult as the number of stops grows. OptiMile combines supervised learning, reinforcement learning and asymmetric local search to produce an ordered delivery itinerary.
+## Get running
 
-| Input | Output |
+1. Clone the repository (`main`) and install Python **3.12**.
+2. Obtain the separately distributed `OptiMile_V2_Local_Bundle.zip` and extract it into the repository root. It creates `data_v2/` and `workspace_v2/` without replacing the existing V1 folders.
+3. On Windows, double-click **Start-OptiMile-V2.bat**, or run:
+
+   ```powershell
+   py -3.12 scripts/start_v2.py
+   ```
+
+   Linux/macOS: `python3.12 scripts/start_v2.py`.
+
+The launcher creates an isolated V2 environment, installs only the dependencies needed for the selected models, starts the local server and opens **http://127.0.0.1:8000**. No account or paid API key is required. See [setup and troubleshooting](docs/v2-simulation.md) for manual commands and optional research dependencies.
+
+For public hosting, see the [Docker deployment guide](docs/deployment.md).
+
+## Dispatch workspace
+
+- **Create a dispatch:** select demo deliveries, import a CSV, or place a depot and stops on the map. Edit parcel quantities, volumes and delivery windows.
+- **Plan an open route:** optimize one or multiple vehicles, including individual capacity limits and optional hard delivery windows.
+- **Inspect routes:** labelled Cairo street map with pan, zoom, fit-to-route, numbered stop popups, per-vehicle filtering and an optional simulated-driver comparison for demo routes.
+- **Use it offline:** install the web app on HTTPS/localhost, save a planned or active dispatch on this device, view the cached named Cairo map and complete the next delivery without a connection. Queued completions synchronize in order after reconnection. New optimization, order changes and live traffic require connectivity.
+- **Review dispatch:** estimated driving time, completion, per-stop arrival clock times, service/waiting time, late-window diagnostics, optional time-cost assumptions, CSV and JSON export, and optional saved plans stored only in your current browser.
+- **Manage dispatch:** complete deliveries, add or cancel orders, and replan remaining stops from checkpoints; optional sampled live traffic refreshes automatically.
+- **GPS navigation preview:** opt in during an active dispatch to view foreground position and remaining route progress. Replan from the current GPS position when online; passive fixes stay on-device. Tested with simulated positions; real-road mobile validation is pending.
+- **Appearance:** English/Arabic (RTL) and light/dark modes. Research metrics are deliberately absent from the normal dispatch interface; the separate local `/research` page is intended for experimentation.
+
+### Offline workflow (simulation)
+
+Open the site online, wait until the offline map is ready, and optimize a route.
+Start dispatch before disconnecting if you want to complete deliveries. A supported
+browser can install OptiMile or add it to your home screen. Reopen the app without
+internet to see the cached central Cairo map, schedule and saved checkpoint; each
+completed stop advances the vehicle along its existing route, not a fresh solve.
+
+One active dispatch is stored on this browser/device. Reconnect to sync those
+completions in order, with exact stop identity and revision checks. A signed
+server checkpoint supports recovery after a server restart for up to 72 hours
+when the host retains its private signing key. If recovery or reconciliation
+fails, the local progress remains available; export it before discarding.
+Browser storage can be cleared or evicted, and multiple tabs must not overwrite
+each other's progress. This is **not** authenticated, cross-device or proof-of-delivery
+tracking. Use fictional stops in the public demo. No actual field validation,
+offline route optimization, or offline live traffic is claimed.
+
+## Project organization
+
+| Directory | Responsibility |
 | --- | --- |
-| Depot, delivery-stop coordinates, package features, optional zones and time windows | Optimized open-route stop order, estimated driving and planned service durations, per-stop ETA/ETD, baseline comparisons and an interactive map |
+| `.github/workflows/` | Continuous integration and automated checks |
+| `assets/` | Project branding |
+| `docs/` | Setup, deployment, localization and research guides |
+| `examples/` | Example delivery manifests |
+| `scripts/` | V2 launch, model and browser-test utilities |
+| `src/localization/` | Portable route contracts, intake, adapters and data audits |
+| `src/simulation/` | Public-road simulation, model training, evaluation, map generation and V2 inference |
+| `src/routing/` | Classical and learned routing, fleet capacity, service windows and scheduling |
+| `src/serving/v2_api.py` | Local dispatch and research endpoints |
+| `src/serving/v2_web/` | Product UI and vendored Leaflet library |
+| `tests/` | Regression and V2 contract checks |
+| `data_v2/raw/`, `data_v2/processed/` | Separate V2 raw and processed datasets; only `.gitkeep` files tracked |
+| `workspace_v2/` | Model artifacts, evaluation reports and MLflow workspace; only `.gitkeep` tracked |
 
-The original research objective is to optimize the sequence using supplied travel-time matrices. The extended three-tier product additionally predicts these matrices and planned service durations from manifest features.
+The `main` branch contains the current V2 application, training and research code. V1 notebooks, serving, training pipeline and deployment are preserved on the [v1 branch](https://github.com/Mostafa-1-Abdo/optimile/tree/v1). Shared PPO layers remain under `src/routing/`. Legacy local `data/` and `workspace/` are ignored and never modified.
 
-**Scope:** one known depot, one vehicle, an open route (depot to final stop), no guaranteed time-window feasibility, and no live-traffic feed.
+### Dependencies
 
-## Architecture
+- `requirements.txt`: all daily dispatch and API dependencies; no Torch, Streamlit, or training libraries.
+- `requirements-training.txt`: optional dataset generation, training and MLflow.
+- `requirements-rl.txt`: optional full experiment / PPO environment.
 
-```mermaid
-flowchart TD
-    M["CSV manifest / manual stop input"] --> UI["Streamlit dashboard"]
-    J["JSON request"] --> API["FastAPI"]
-    UI --> P["Serving predictor: validation and artifact loading"]
-    API --> P
-    P --> T1["Tier 1 · LightGBM<br/>Pairwise travel-time prediction"]
-    P --> T2["Tier 2 · CatBoost<br/>Planned service-time prediction"]
-    T1 -->|"Directed N × N travel-time matrix"| T3["Tier 3 · Pointer Actor-Critic<br/>BC → Masked PPO → Best-of-K<br/>2-opt / Or-opt"]
-    T3 -->|"Optimized stop sequence"| S["Schedule and route metrics"]
-    T1 -->|"Travel costs"| S
-    T2 -->|"Per-stop duration vector"| S
-    S --> O["Route plan · drive/service estimates · ETA/ETD"]
-```
+For an existing environment use `python -m pip install -r requirements.txt`. For optional browser acceptance, install Playwright and a Chromium browser, then run `python scripts/check_offline_browser.py` against the local V2 bundle. See [examples](examples/README.md) for a ready-to-import Cairo CSV.
 
-| Tier | Model / method | Output |
-| --- | --- | --- |
-| **1 · Travel time** | LightGBM (33 features) | Directed pairwise travel-time matrix, seconds |
-| **2 · Planned service time** | CatBoost (28 features) | Estimated planned service duration per stop, seconds |
-| **3 · Routing** | Pointer Actor-Critic, behavior cloning, masked PPO, Best-of-K and asymmetric 2-opt/Or-opt | Open-route sequence beginning at the depot |
+## Evidence and next step
 
-**Zero Service-Time Leakage:** Tier 2 is a logically independent branch for scheduling; its output is never passed into Tier 3. The optimizer uses the Tier 1 travel-time matrix and routing features. For a fixed set of stops and a static service-time vector, adding those durations to the driving time does not change the driving-time-minimizing ordering. The current inference code runs the tiers sequentially; the diagram describes data dependencies, not concurrent execution.
+The initial synthetic dataset contains 160 chronological routes, 2,982 delivery stops and 4,630 fictional parcels. Road connectivity and locations come from the Geofabrik Egypt OpenStreetMap extract (2026-12-01, ODbL). Public transit speeds serve as context only, not actual courier labels. Models and routing strategies were compared by validation partition, with separate held-out and additional synthetic stress checks. Detailed results are in the V2 reports, not the end-user UI.
 
-Time-window features are used as inputs, not enforced as hard constraints.
-
-## Verified Benchmarks
-
-The following are the recorded V1 experimental results, not new measurements from the current deployment.
-
-**Dataset:** Amazon Last Mile Routing Research Challenge (ALMRRC) 2021 · 9,184 routes across five US cities · 6,112 model-build routes and 3,072 challenge-evaluation routes. JSON was converted into Parquet; supervised preparation uses a route-level 70/15/15 split with seed 42. The Tier 3 standalone benchmark and the smaller cascading experiment are separate evaluations.
-
-### Supervised models
-
-| Model | Validation MAE | Test MAE | Test R² |
-| --- | ---: | ---: | ---: |
-| Tier 1 · LightGBM | 45.2112 s | 45.2573 s | 0.9468 |
-| Tier 2 · CatBoost | 49.0524 s | 49.1665 s | 0.2960 |
-
-Tier 2 learns the **planned service-time** label from Amazon package information; observed door-to-door dwell duration is not available as a measured target.
-
-### Standalone routing — true matrices, 407 hold-out routes
-
-| Strategy | Mean driving time |
-| --- | ---: |
-| Nearest Neighbor | 9.3758 h |
-| Human driver order | 2.6962 h |
-| Behavior-cloned Pointer policy | 2.7952 h |
-| PPO Best-of-K | 2.8047 h |
-| NN + 2-opt / Or-opt | 2.4651 h |
-| **PPO Best-of-K + 2-opt / Or-opt** | **2.3825 h** |
-
-**11.63% less driving time vs. driver order; 74.59% vs. Nearest Neighbor.** These are benchmark results on supplied true matrices, not measured live fleet savings.
-
-### End-to-end cascading check — predicted matrices, 10 test routes
-
-| Measurement | Mean |
-| --- | ---: |
-| Tier 3 with true matrices | 2.1901 h |
-| Tier 1 → Tier 3 with predicted matrices | 2.6588 h |
-| Driver order | 2.5067 h |
-| **Mean per-route cascading gap** | **+22.18%** |
-
-The separate 10-route check measures how routing quality changes when Tier 3 uses predicted rather than supplied matrices. It is not the 407-route standalone test and should not be combined with it. The gap motivates improving travel-cost learning and re-evaluating the integrated system on a broader held-out population.
-
-## Route Intelligence Dashboard
-
-[Open the live demo](https://optimile-v1.streamlit.app).
-
-- Import a CSV manifest or enter stops manually; choose a supported depot and departure time. Try the included [162-stop evaluation manifest](examples/sample_eval_route.csv) for a functional demo.
-- Optimize the sequence and display estimated driving, service and total duration.
-- Compare estimated driving time against input order and Nearest Neighbor.
-- Inspect the interactive pydeck route map (including fullscreen and stop focus) and export the itinerary.
-
-The public Streamlit deployment runs the predictor directly in-process. The separate FastAPI backend and Docker image are available for local or dedicated-host serving; the API is **not** a separately deployed public endpoint.
-
-## Project Structure
-
-```text
-optimile/
-├── .github/workflows/          # CI: unit tests, dependency and Docker smoke checks
-├── assets/                     # Project branding
-├── data/                       # Raw & processed datasets (ignored)
-├── docs/                       # Setup, reproducibility and API reference
-├── examples/                   # 162-stop evaluation-route CSV manifest
-├── notebooks/
-│   ├── tier1/                  # Linear and tree-based travel-time experiments
-│   ├── tier2/                  # Planned service-time experiments
-│   └── tier3/                  # Behavior cloning, PPO and local search
-├── scripts/                    # Evaluation-route CSV export
-├── src/
-│   ├── prepare_data.py         # Route-level split and Parquet preparation
-│   ├── verify_data.py          # Dataset validation
-│   ├── inference/              # Feature engineering, three tiers, integration
-│   ├── pipeline/               # Configuration, paths, evaluation, MLflow
-│   └── serving/                # FastAPI, Streamlit and shared predictor
-├── tests/                      # Artifact-free regression and smoke tests
-├── workspace/                  # Model artifacts, reports and MLflow (ignored)
-├── Dockerfile                  # CPU-only serving container
-├── requirements.txt            # Dashboard + API/runtime
-├── requirements-serving.txt    # API/runtime
-├── requirements-training.txt   # Additional training dependencies
-└── .env.example                # Runtime configuration template
-```
+Next: obtain approved anonymized Egyptian company delivery records, adapt schemas, retrain where necessary and evaluate on an independent real holdout. Optional sampled TomTom live traffic, checkpoint-based dynamic rerouting and opt-in foreground GPS route progress and GPS-origin replanning are implemented; complete traffic coverage, background or fleet-wide GPS tracking, complete turn restrictions, production authentication and real-world savings are not claimed.
 
 ## Documentation
 
-| Guide | Contents |
-| --- | --- |
-| [Reproducibility & deployment](docs/reproducibility.md) | Local setup, model artifacts, data preparation, training, evaluation and Docker |
-| [API reference](docs/api.md) | FastAPI endpoints and example request |
-| [Testing](docs/reproducibility.md#testing) | Regression tests and CI smoke checks |
+- [V2 setup, artifact layout and reproducibility](docs/v2-simulation.md)
+- [Matrix experiments and real-data intake](docs/v2-research.md)
+- [Normalized route interface](docs/localization.md)
+- [Egyptian-company data requirements](docs/egypt-data-intake.md)
 
-## Limitations
-
-- V1 is based on historical US delivery data and fixed supported US depot coordinates; it has not been validated for Egypt.
-- No live traffic, fleet assignment, capacity-constrained multi-vehicle routing or hard time-window guarantees.
-- Planned service duration is an estimated label, not a directly observed dwell time. ETAs are planning estimates.
-- The live-demo comparison uses the predicted matrix; it does not establish real-world driving-time savings.
-- An independently hosted multi-model backend needs suitable memory and operational monitoring.
-
-## Roadmap
-
-Future development focuses on Egyptian localization (real data where available, calibrated simulation otherwise), reducing cascading error and benchmarking stronger routing baselines, and extending the system with traffic-aware, dynamic multi-vehicle routing and time-window constraints.
-
-## Attribution & License
-
-OptiMile originated as the DEPI Round 5 machine-learning graduation project. This repository is the independent continuation of that work. Project code: [MIT License](LICENSE).
-
-**Research data and example manifest:** [2021 Amazon Last Mile Routing Research Challenge Dataset](https://registry.opendata.aws/amazon-last-mile-challenges/), copyright Amazon.com, Inc. or its affiliates. The dataset is licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The bundled `examples/sample_eval_route.csv` is an adapted subset (CSV conversion with stop-level package aggregates and placeholder time-window bounds) distributed under the source dataset's terms for noncommercial research and demonstration. It is not covered by the project's MIT license. The source dataset uses obfuscated locations and regenerated identifiers. No Amazon endorsement is implied.
+Application source: MIT. Leaflet: BSD-2-Clause (vendored license). Bundled map data: © OpenStreetMap contributors, ODbL 1.0, Geofabrik extract. [Map tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
