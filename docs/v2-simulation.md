@@ -10,8 +10,8 @@ Manual setup with Python 3.12 in the repository root (Windows PowerShell):
 
 ```powershell
 git fetch origin
-git switch feat/v2-localization-foundation
-git pull --ff-only origin feat/v2-localization-foundation
+git switch main
+git pull --ff-only origin main
 py -3.12 -m venv .venv-v2
 .\.venv-v2\Scripts\python.exe -m pip install -r requirements.txt
 ```

@@ -8,7 +8,7 @@ Use the local dispatch server described in [V2 product setup](v2-simulation.md),
 
 ## 1. Try the new features without credentials or trained model files
 
-From the repository root on the development branch (Python 3.12):
+From the repository root on the main branch (Python 3.12):
 
 ```bash
 python -m pip install -r requirements.txt
