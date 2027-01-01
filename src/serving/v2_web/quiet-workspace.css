@@ -132,3 +132,15 @@
 :root[data-quiet-workspace] .quiet-saved-row button:not(:disabled):hover{color:var(--quiet-accent-text)}
 :root[data-quiet-workspace] #planner[data-quiet-stage="dispatch"] .fleet-overview .vehicle-card[aria-pressed="true"]{box-shadow:inset 3px 0 var(--quiet-accent)}
 :root[data-quiet-workspace][dir="rtl"] #planner[data-quiet-stage="dispatch"] .fleet-overview .vehicle-card[aria-pressed="true"]{box-shadow:inset -3px 0 var(--quiet-accent)}
+
+
+/* Integrated plan/dispatch: one workspace and a readable metric strip below
+   the map. No collapsed or selectively hidden KPIs in this presentation. */
+:root[data-integrated-workspace] .product .workspace > #kpis{order:0;margin:12px 0 8px;padding:11px 0;gap:0;border-block:1px solid var(--line);grid-template-columns:repeat(6,minmax(0,1fr))}
+:root[data-integrated-workspace] .product .workspace > #kpis article{min-height:48px;padding:0 10px;border:0;border-inline-end:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
+:root[data-integrated-workspace] .product .workspace > #kpis article:first-child{padding-inline-start:0}
+:root[data-integrated-workspace] .product .workspace > #kpis article:last-child{border:0}
+:root[data-integrated-workspace] .product .workspace > #kpis strong{font-size:clamp(20px,2vw,27px);white-space:nowrap}
+:root[data-integrated-workspace] .product .workspace > #kpis small{font-size:12px}
+@media(max-width:1000px){:root[data-integrated-workspace] .product .workspace > #kpis{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}}
+@media(max-width:460px){:root[data-integrated-workspace] .product .workspace > #kpis{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}}

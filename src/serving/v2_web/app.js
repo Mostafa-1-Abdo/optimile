@@ -410,6 +410,14 @@ function updatePlanKPIs(data, vehicle="") {
 const compactWorkspace = window.matchMedia("(max-width: 760px)");
 function placeWorkspaceMetrics() {
   const metrics = q("kpis"), planner = q("planner"), underMap = planner.querySelector(".under-map");
+  // The integrated default keeps every result next to its map at all widths.
+  // The explicit comparison modes retain their historical reading order.
+  const mode=new URLSearchParams(location.search).get("workspace");
+  const integrated=mode!=="quiet"&&mode!=="classic";
+  if(integrated){
+    if(metrics.parentElement!==underMap.parentElement||metrics.nextElementSibling!==underMap)underMap.before(metrics);
+    return;
+  }
   const target = compactWorkspace.matches ? underMap.parentElement : planner;
   if(metrics.parentElement === target) return;
   if(compactWorkspace.matches) underMap.before(metrics);

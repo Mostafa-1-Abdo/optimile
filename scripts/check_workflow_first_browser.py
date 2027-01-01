@@ -1,4 +1,4 @@
-"""Exercise the default workflow-first UI and its classic comparison mode.
+"""Exercise the optional workflow-first comparison UI and its classic comparison mode.
 
 Real browser, local fixture API, fictional deliveries only. No external traffic.
 """
@@ -26,7 +26,7 @@ def check():
             page.route("https://tile.openstreetmap.org/**",
                        lambda request: request.fulfill(status=200, content_type="image/png", body=PNG))
         try:
-            dispatcher.goto(address)
+            dispatcher.goto(address + "/?workspace=quiet")
             dispatcher.locator("#quiet-overview").wait_for(state="visible")
             assert dispatcher.locator("#planner").is_hidden()
             assert dispatcher.locator(".topbar #language, #quiet-language").count() == 0
@@ -65,7 +65,7 @@ def check():
             assert not errors, errors
         finally:
             browser.close()
-    print("PASS default workflow, mobile RTL, driver completion, classic comparison.")
+    print("PASS optional workflow, mobile RTL, driver completion, classic comparison.")
 
 
 if __name__ == "__main__":

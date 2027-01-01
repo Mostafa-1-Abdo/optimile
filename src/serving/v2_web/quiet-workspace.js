@@ -2,9 +2,21 @@
  * handlers and data; only rearrange their presentation. */
 "use strict";
 (() => {
-  if (new URLSearchParams(location.search).get("workspace") === "classic") return;
+  const mode=new URLSearchParams(location.search).get("workspace");
+  if(mode==="classic") return;
   const q = id => document.getElementById(id), root = document.documentElement;
   root.dataset.quietWorkspace = "true";
+  // Keep the calmer navigation and the original one-screen workflow as the
+  // default. The earlier step-by-step preview is only an explicit comparison.
+  if(mode!=="quiet"){
+    root.dataset.integratedWorkspace="true";
+    const settings=q("settings-open"),help=q("help-link");
+    const actions=document.createElement("div");actions.className="quiet-header-actions";
+    settings.before(actions);actions.append(help,settings);
+    placeWorkspaceMetrics();
+    return;
+  }
+
   const make=(tag, cls, text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text)el.textContent=text;return el};
   const button=(id,label,cls)=>{const el=make("button",cls,label);el.id=id;el.type="button";return el};
   const t = text => window.OptiI18n?.t(text) || text;
@@ -146,6 +158,6 @@
   const watcher=new MutationObserver(()=>queueMicrotask(update));
   for(const el of [controls,metrics,q("manifest-link"),q("dynamic-start"),q("run"),q("saved-count"),q("saved-link"),plannerNav])watcher.observe(el,{attributes:true,attributeFilter:["hidden","disabled","data-phase"],childList:el===q("saved-count")});
   for(const id of ["metric-stops","metric-finish","metric-vehicles"])watcher.observe(q(id),{childList:true,characterData:true,subtree:true});
-  // Start in the workflow-first workspace. The classic layout remains available for comparison.
+  // Start the optional step-by-step comparison here.
   selectPage("overview");
 })();
