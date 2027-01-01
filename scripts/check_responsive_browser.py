@@ -80,7 +80,7 @@ def check(screenshots=None):
             tab.on("pageerror", lambda error: errors.append(str(error)))
             tab.route("https://tile.openstreetmap.org/**", lambda r: r.fulfill(status=200,content_type="image/png",body=PNG))
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("document.querySelector('#map-wrap').dataset.routeState==='preview' && !document.querySelector('#run').disabled")
             page.locator('#offline-map').click()
             for language in ("en", "ar"):

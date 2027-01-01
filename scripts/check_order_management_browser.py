@@ -19,7 +19,7 @@ def check():
         consent={"accept":True}
         page.on("dialog",lambda dialog:dialog.accept() if consent["accept"] else dialog.dismiss())
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("!document.querySelector('#run').disabled")
             page.locator("#offline-map").click()
             page.locator("#vehicles").fill("1")
@@ -98,7 +98,7 @@ def check_scoped_feedback():
         page.route("https://tile.openstreetmap.org/**",lambda route:route.fulfill(status=200,content_type="image/png",body=PNG))
         page.on("dialog",lambda d:d.accept())
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("!document.querySelector('#run').disabled")
             page.locator("#offline-map").click()
             page.locator("#vehicles").fill("2")

@@ -21,7 +21,7 @@ def check():
         page.on("pageerror",lambda error:errors.append(str(error)))
         page.route("https://tile.openstreetmap.org/**",lambda r:r.fulfill(status=200,content_type="image/png",body=PNG))
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("OfflineDispatch.ready && !!navigator.serviceWorker.controller && !document.querySelector('#run').disabled",timeout=90000)
             assert page.evaluate("""async()=>Boolean(await caches.match('/') &&
               await caches.match('/static/v2/workspace-ui.css') &&

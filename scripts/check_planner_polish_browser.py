@@ -48,7 +48,7 @@ def check(chromium_path=None, port=8781, screenshot_dir=None):
                 issues = []
                 page.on("pageerror", lambda error: issues.append(str(error)))
                 page.route("https://tile.openstreetmap.org/**", lambda route: route.abort())
-                page.goto(address, wait_until="domcontentloaded")
+                page.goto(address + "/?workspace=classic", wait_until="domcontentloaded")
                 page.wait_for_function("OfflineDispatch.ready && !document.querySelector('#run').disabled", timeout=90000)
                 page.locator("#route").select_option("EGSIM_00137")
                 page.wait_for_function("!document.querySelector('#run').disabled")

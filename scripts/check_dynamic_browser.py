@@ -71,7 +71,7 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                         page.evaluate("window.scrollTo(0,0)")
                         page.screenshot(path=str(root / name))
 
-                page.goto(address + "/?traffic_test=1", wait_until="domcontentloaded")
+                page.goto(address + "/?traffic_test=1&workspace=classic", wait_until="domcontentloaded")
                 wait_state("preview")
                 page.locator("#fleet-plus").click()
                 page.locator("#fleet-plus").click()

@@ -116,7 +116,7 @@ def capture(output, basemap_file, count=30, vehicles=3, width=1440, height=900):
             tab.route("https://tile.openstreetmap.org/**",
                       lambda r: r.fulfill(status=200, content_type="image/png", body=PNG))
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("document.querySelector('#map-wrap').dataset.routeState==='preview' && !document.querySelector('#run').disabled", timeout=90000)
             page.locator("#offline-map").click()
             page.locator("#vehicles").fill(str(vehicles))

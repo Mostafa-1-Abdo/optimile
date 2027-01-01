@@ -19,7 +19,7 @@ def check():
         page.on("dialog",lambda dialog:dialog.accept())
         page.route("https://tile.openstreetmap.org/**",lambda r:r.fulfill(status=200,content_type="image/png",body=PNG))
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("OfflineDispatch.ready && !document.querySelector('#run').disabled",timeout=90000)
             page.locator("#offline-map").click()
             # An empty saved workspace gives a direct path back to planning.

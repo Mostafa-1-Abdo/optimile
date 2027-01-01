@@ -100,7 +100,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
 
             if screenshot_dir:
                 Path(screenshot_dir).mkdir(parents=True, exist_ok=True)
-            page.goto(address, wait_until="domcontentloaded")
+            page.goto(address + "/?workspace=classic", wait_until="domcontentloaded")
             page.wait_for_function(
                 "document.getElementById('map-wrap').dataset.routeState === 'preview'"
             )

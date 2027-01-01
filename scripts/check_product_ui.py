@@ -121,7 +121,7 @@ def check(screenshot_dir=None):
             for page in (dispatcher,driver):
                 page.on("pageerror",lambda error:errors.append(str(error)))
                 page.route("https://tile.openstreetmap.org/**",lambda r:r.fulfill(status=200,content_type="image/png",body=PNG))
-            dispatcher.goto(address)
+            dispatcher.goto(address + "/?workspace=classic")
             dispatcher.wait_for_function("document.querySelector('#map-wrap').dataset.routeState==='preview' && !document.querySelector('#run').disabled")
             assert dispatcher.locator("#offline-status").is_hidden()
             assert dispatcher.locator("#notice").is_hidden()

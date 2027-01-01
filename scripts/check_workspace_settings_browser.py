@@ -54,7 +54,7 @@ def check(basemap_file=None, screenshots=None):
             assert (a["x"]<b["x"])==expected,(a,b,expected)
             assert a["width"]>500,(a,b)
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("!document.querySelector('#run').disabled")
             page.locator("#offline-map").click()
             assert not page.locator("#language").is_visible() and not page.locator("#theme").is_visible()

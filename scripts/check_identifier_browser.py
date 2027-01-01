@@ -26,7 +26,7 @@ def check():
             tab.on("pageerror",lambda err:errors.append(str(err)))
             tab.route("https://tile.openstreetmap.org/**",lambda r:r.fulfill(status=200,content_type="image/png",body=PNG))
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("!document.querySelector('#run').disabled")
             page.locator("#offline-map").click()
             page.locator("#vehicles").fill("2")

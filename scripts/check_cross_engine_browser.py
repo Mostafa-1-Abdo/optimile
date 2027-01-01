@@ -33,7 +33,7 @@ def check(engine):
         try:
             dispatcher=page_for(desktop)
             driver=page_for(phone)
-            dispatcher.goto(address)
+            dispatcher.goto(address + "/?workspace=classic")
             dispatcher.wait_for_function("!document.querySelector('#run').disabled")
             dispatcher.locator("#offline-map").click()
             dispatcher.locator("#vehicles").fill("6")

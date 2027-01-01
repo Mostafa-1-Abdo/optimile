@@ -59,7 +59,7 @@ def check(previous_ref):
                 ctx.route("**/api/v2/dynamic/**/event",
                           lambda r: r.abort() if blocked and r.request.method == "POST" else r.continue_())
                 try:
-                    page.goto(address)
+                    page.goto(address + "/?workspace=classic")
                     page.wait_for_function("OfflineDispatch.ready && !!navigator.serviceWorker.controller && !document.querySelector('#run').disabled", timeout=90000)
                     assert page.evaluate("async n=> (await caches.keys()).includes(n)", old_cache)
                     if page.locator("#settings-open").count():

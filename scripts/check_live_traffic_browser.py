@@ -66,7 +66,7 @@ def check(chromium_path=None, port=8777, screenshot_dir=None):
                 page.on("request", lambda r: events.append(r.post_data_json) if "/dynamic/" in r.url and r.url.endswith("/event") else None)
                 page.route("https://tile.openstreetmap.org/**",lambda r:r.abort())
                 page.clock.install()
-                page.goto(address)
+                page.goto(address + "/?workspace=classic")
                 page.wait_for_function("document.getElementById('map-wrap').dataset.routeState==='preview'")
                 # First Optimize (not Start dispatch) must consume exactly
                 # one mocked snapshot and include it in the plan.

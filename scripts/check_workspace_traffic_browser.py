@@ -47,7 +47,7 @@ def check():
             page.wait_for_function("s=>document.querySelector('#dynamic-traffic-state').textContent===s",arg=text)
 
         try:
-            start(address+"/?traffic_test=1")
+            start(address+"/?traffic_test=1&workspace=classic")
             wait_state("Static estimates")
             assert page.locator("#dynamic-auto").is_disabled()
             assert "Static road estimates" in page.locator("#dynamic-live-info").inner_text()
@@ -98,7 +98,7 @@ def check():
             # Real local API, but its only traffic source is this mocked snapshot.
             page.set_viewport_size({"width":1366,"height":768})
             with patch.dict(os.environ,{"OPTIMILE_TOMTOM_KEY":"MOCK-NOT-A-REAL-KEY"}), patch.object(traffic,"fetch_tomtom",side_effect=snapshot) as mocked:
-                start(address)
+                start(address+"/?workspace=classic")
                 wait_state("Sampled live traffic")
                 assert mocked.call_count==1
                 assert page.locator("#dynamic-auto").is_checked()
@@ -159,7 +159,7 @@ def check_planner_refresh():
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.route("https://tile.openstreetmap.org/**",lambda r:r.fulfill(status=200,content_type="image/png",body=PNG))
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("!document.querySelector('#run').disabled")
             page.locator("#offline-map").click()
             page.locator("#vehicles").fill("6")

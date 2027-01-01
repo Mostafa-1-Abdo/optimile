@@ -40,7 +40,7 @@ def check():
         try:
             page = new_page(desktop)
             page.add_init_script("window.addEventListener('beforeinstallprompt', e=>{e.preventDefault();e.stopImmediatePropagation();}, true)")
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("!document.querySelector('#run').disabled")
             page.locator("#offline-map").click()
             audit(page,"planner-dark")

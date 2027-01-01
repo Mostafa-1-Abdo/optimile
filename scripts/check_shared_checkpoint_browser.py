@@ -23,7 +23,7 @@ def check():
             tab.on("pageerror",lambda error:errors.append(str(error)))
         prepare(page)
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("!document.querySelector('#run').disabled")
             page.locator("#offline-map").click()
             page.locator("#vehicles").fill("2")
@@ -116,7 +116,7 @@ def check_driver_shared():
             tab.route("https://tile.openstreetmap.org/**",lambda r:r.fulfill(status=200,content_type="image/png",body=PNG))
             tab.on("pageerror",lambda error:errors.append(str(error)))
         try:
-            page.goto(address)
+            page.goto(address + "/?workspace=classic")
             page.wait_for_function("!document.querySelector('#run').disabled")
             page.locator("#offline-map").click()
             page.locator("#vehicles").fill("1")

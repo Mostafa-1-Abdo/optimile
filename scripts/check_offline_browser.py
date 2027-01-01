@@ -71,7 +71,7 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 page.route("https://tile.openstreetmap.org/**", lambda r: r.abort())
                 # Emulate the no-native-prompt case (e.g. iOS Safari).
                 page.add_init_script("window.addEventListener('beforeinstallprompt', e=>{e.preventDefault();e.stopImmediatePropagation();}, true)")
-                page.goto(address, wait_until="domcontentloaded")
+                page.goto(address + "/?workspace=classic", wait_until="domcontentloaded")
                 page.wait_for_function("OfflineDispatch.ready && !!navigator.serviceWorker.controller", timeout=90000)
                 assert page.evaluate("async()=>Boolean(await caches.match('/') && await caches.match('/api/v2/basemap'))")
                 assert page.locator("#saved-count").is_visible()
