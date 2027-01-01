@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/logo.gif" alt="OptiMile" width="380" />
+  <img src="assets/logo.gif?brand=20270101" alt="OptiMile" width="380" />
 
   # OptiMile
 
