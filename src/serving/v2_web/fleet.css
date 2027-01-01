@@ -1,0 +1,37 @@
+.fleet-tracking{margin:16px 0;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:14px}
+.fleet-tracking summary{font-weight:650;cursor:pointer}
+.fleet-tracking .fine{margin-top:8px}
+.fleet-link-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:12px 0}
+.fleet-link-row:last-child{border:0}
+.fleet-link-row small{display:block;color:var(--muted)}
+.fleet-link-row strong{overflow-wrap:anywhere}
+.fleet-link-row .driver-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.fleet-link-row .driver-actions button{min-height:44px}
+.fleet-link-preview{margin-top:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.fleet-link-preview input{width:min(100%,380px);min-width:0}
+.fleet-live-marker{display:grid;place-items:center;color:#fff;background:#087dab;border:2px solid white;border-radius:12px;padding:2px 7px;min-width:36px;white-space:nowrap;font-size:11px;font-weight:700;box-shadow:0 2px 8px #0006}
+.fleet-live-marker.simulated{background:#7c4bb0}
+
+
+@media(max-width:520px){.fleet-link-row{grid-template-columns:1fr}.fleet-link-row .driver-actions{justify-content:flex-start}}
+.fleet-driver-state{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+
+.fleet-vehicle-heading{display:flex;align-items:center;gap:8px}
+.fleet-vehicle-color{width:10px;height:10px;border-radius:50%;flex:none}
+.fleet-link-row .fleet-link-preview{grid-column:1/-1;margin-top:0;padding:10px;background:var(--raised);border-radius:8px}
+.fleet-link-field{display:flex;flex:1;align-items:center;gap:9px;min-width:180px;font-size:12px;color:var(--muted)}
+.fleet-link-preview .fleet-link-url{flex:1;width:100%;min-width:0;font-size:13px;min-height:42px;padding:9px 11px}
+.fleet-link-preview .primary{width:auto;min-height:42px;margin:0;padding:9px 14px;font-size:13px}
+.fleet-link-preview .secondary{min-height:42px}
+@media(max-width:520px){.fleet-link-field{flex-basis:100%;min-width:0;flex-direction:column;align-items:stretch;gap:4px}.fleet-link-preview .primary{flex:1}}
+.fleet-row-feedback{grid-column:1/-1;margin:0;color:var(--muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.fleet-row-feedback[data-error="true"]{color:var(--danger)}
+.product .fleet-link-copy[data-copied="true"],.product .fleet-link-copy[data-copied="true"]:hover{background:var(--success-soft);color:var(--success);border:1px solid var(--success)}
+
+/* Operational state belongs to its row, not a global message. Reserve the
+   vehicle color for identity; green indicates only a connected driver. */
+.fleet-driver-state[data-state="connected"] {color:var(--success);font-weight:600;}
+.fleet-driver-state[data-state="waiting"] {color:var(--muted);}
+.fleet-link-row[aria-busy="true"] .driver-actions button:disabled {
+  opacity:.8; cursor:progress;
+}

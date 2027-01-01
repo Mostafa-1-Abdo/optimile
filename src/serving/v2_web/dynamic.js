@@ -33,7 +33,12 @@ window.DynamicDispatch = (() => {
   const setLabels = (labels) =>
     q("kpis")
       .querySelectorAll("small")
-      .forEach((x, i) => (x.textContent = labels[i]));
+      .forEach((x, i) => {
+        if(x.dataset.metricLabel!==labels[i]){
+          x.dataset.metricLabel=labels[i];
+          x.textContent=labels[i];
+        }
+      });
   const json = (body, method = "POST") => ({
     method,
     headers: { "Content-Type": "application/json" },
@@ -41,6 +46,23 @@ window.DynamicDispatch = (() => {
   });
   const basePath = () =>
     "/api/v2/dynamic/" + encodeURIComponent(session.session_id);
+  // Desktop: place deliveries under the map, independently of the taller
+  // controls column. Mobile: retain the original natural reading/tab order
+  // (controls, map, fleet, deliveries) without CSS-reordering focusable items.
+  const narrowLayout = window.matchMedia("(max-width: 760px)");
+  const layout = document.querySelector("#planner .planner-layout");
+  const mapColumn = layout.querySelector(".workspace");
+  const deliveriesPanel = q("dynamic-panel");
+  function placeDeliveries() {
+    const target = narrowLayout.matches ? layout.parentElement : mapColumn;
+    if (deliveriesPanel.parentElement === target) return;
+    const focused = deliveriesPanel.contains(document.activeElement) ? document.activeElement : null;
+    if (narrowLayout.matches) layout.after(deliveriesPanel);
+    else mapColumn.append(deliveriesPanel);
+    focused?.focus({preventScroll:true});
+  }
+  placeDeliveries();
+  narrowLayout.addEventListener("change", placeDeliveries);
   const offline = window.OfflineDispatch;
   const canRemote = () => offline.online() && !offline.blocked && !offline.get()?.queue?.length;
   const setPlan = (data) => {
@@ -52,34 +74,160 @@ window.DynamicDispatch = (() => {
   function selected() {
     return session?.fleet.find((v) => v.vehicle === q("dynamic-vehicle").value);
   }
+  function updateDispatchKPIs(vehicle) {
+    if(!session)return;
+    const m=session.metrics;
+    const pending = vehicle ? vehicle.pending : m.pending;
+    const completed = vehicle ? vehicle.completed : session.completed.length;
+    const labels = [...dynamicLabels];
+    if (!vehicle) {
+      labels[0] = "Fleet work left";
+      labels[1] = "Total drive left";
+      labels[2] = "Total service left";
+      labels[3] = "Last vehicle finish";
+    }
+    if (!pending) labels[3] = "Last checkpoint";
+    if (vehicle) labels[5] = "Completed stops";
+    setLabels(labels);
+    for (const [id, explanation] of [
+      ["metric-total", vehicle ? "Remaining duty time of this vehicle, including driving, service and waiting." :
+        "Sum of remaining vehicle duty time, including driving, service and waiting."],
+      ["metric-drive", vehicle ? "Remaining driving time of this vehicle." : "Total remaining driving time across vehicles."],
+      ["metric-service", vehicle ? "Remaining service time of this vehicle." : "Total remaining service time across vehicles."],
+      ["metric-finish", pending ? (vehicle ? "Estimated finish time of this vehicle." : "Clock time when the last vehicle finishes") :
+        "Last estimated delivery checkpoint; not a measured arrival."],
+    ]) {
+      const card = q(id).closest("article");
+      if (card.dataset.explanation !== explanation) {
+        card.dataset.explanation = explanation;
+        card.title = explanation;
+      }
+    }
+    const finish = (seconds) => pending || completed ? clockETA(seconds,session.departure_time) : "—";
+    // Fleet duty time is a sum; fleet finish is the latest vehicle finish.
+    // A selected vehicle uses only its own remaining checkpoint and schedule.
+    setKPIs(vehicle ? [
+      duration(Math.max(0,vehicle.finish_seconds-vehicle.ready_seconds)),
+      duration(vehicle.drive_seconds),
+      duration(vehicle.schedule.reduce((sum,row)=>sum+(row.service_seconds||0),0)),
+      finish(vehicle.pending ? vehicle.finish_seconds : vehicle.ready_seconds),
+      num(vehicle.pending),
+      num(vehicle.completed)
+    ] : [
+      duration(m.remaining_duration_seconds),duration(m.remaining_drive_seconds),
+      duration(m.remaining_service_seconds),finish(m.finish_seconds),
+      num(m.pending),num(m.active_vehicles)
+    ]);
+  }
+  function filterDeliveryTable() {
+    const vehicle = q("dynamic-vehicle").value;
+    const status = q("dynamic-status-filter").value;
+    const search = q("dynamic-stop-filter").value.trim().toLocaleLowerCase();
+    let shown = 0, total = 0;
+    for (const row of q("dynamic-table").rows) {
+      const inVehicle = !vehicle || row.dataset.vehicle === vehicle;
+      if (inVehicle) total++;
+      row.hidden = !inVehicle || (status && row.dataset.status !== status) ||
+        (search && !row.dataset.stop.toLocaleLowerCase().includes(search));
+      if (!row.hidden) shown++;
+    }
+    q("dynamic-table-empty").hidden = shown > 0;
+    const count = num(shown) + " / " + num(total) + " stops";
+    const counter = q("dynamic-visible-stops");
+    if (counter.dataset.count !== count) {
+      counter.dataset.count = count;
+      counter.textContent = count;
+    }
+  }
+  window.addEventListener("optimile-locate-delivery",event=>{
+    if(!event.detail.dynamic || !session)return;
+    const row=[...q("dynamic-table").rows].find(r=>r.dataset.stop===event.detail.id);
+    if(!row)return;
+    if(row.hidden){
+      const filter=q("dynamic-vehicle");
+      if(filter.value && filter.value!==row.dataset.vehicle){
+        filter.value=row.dataset.vehicle;
+        filter.dispatchEvent(new Event("change"));
+      }
+      q("dynamic-stop-filter").value="";
+      q("dynamic-status-filter").value="";
+      filterDeliveryTable();
+    }
+    locateDeliveryRow(row);
+  });
+  q("dynamic-stop-filter").addEventListener("input", filterDeliveryTable);
+  q("dynamic-status-filter").addEventListener("change", filterDeliveryTable);
+  function orderCapacity(v=selected()) {
+    const volume=q("dynamic-volume"), largest=q("dynamic-largest");
+    const cm3=volume.valueAsNumber*1000, largestCm3=largest.valueAsNumber*1000;
+    const validVolume=Number.isFinite(cm3) && cm3>=10;
+    const knownSpace=v && Number.isFinite(v.available_cm3);
+    const noSpace=knownSpace && v.available_cm3<10;
+    const tooLarge=knownSpace && validVolume && Math.ceil(cm3)>v.available_cm3;
+    const invalidLargest=largest.value!=="" && validVolume && largestCm3>cm3;
+    const message=v ? noSpace ? "This vehicle has no free capacity for another delivery." :
+      tooLarge ? "Delivery volume exceeds this vehicle's free capacity." :
+      invalidLargest ? "Largest parcel cannot exceed total delivery volume." : "" : "";
+    const hint=q("dynamic-order-capacity");
+    if(hint.dataset.message!==message){hint.dataset.message=message;hint.textContent=message;}
+    hint.hidden=!message;
+    volume.setAttribute("aria-invalid",String(Boolean(tooLarge)));
+    largest.setAttribute("aria-invalid",String(Boolean(invalidLargest)));
+    const remote=canRemote();
+    q("dynamic-pick-order").disabled=busy||!remote||!v||Boolean(noSpace);
+    const allowed=Boolean(v && validVolume && !noSpace && !tooLarge && !invalidLargest);
+    q("dynamic-add").disabled=busy||!remote||!orderPoint||!allowed;
+    return allowed;
+  }
+  q("dynamic-volume").addEventListener("input",()=>{if(session)orderCapacity();});
+  q("dynamic-largest").addEventListener("input",()=>{if(session)orderCapacity();});
   function vehicleControls() {
     const v = selected();
+    const all = !v;
+    q("fleet-overview-hint").hidden = !all;
+    q("dynamic-vehicle-summary").hidden = all;
+    // Keep the action discoverable even in the fleet-wide view;
+    // editing itself always remains scoped to one selected vehicle.
+    q("dynamic-orders-hint").hidden = !all;
+    q("dynamic-add-form").hidden = all;
+    q("dynamic-cancel-controls").hidden = !v?.pending;
+    const dispatchStatus = q("dynamic-state-text");
+    const statusLabel = session.metrics.pending ? "Dispatch active" : "No pending deliveries";
+    if (dispatchStatus.dataset.label !== statusLabel) {
+      dispatchStatus.dataset.label = statusLabel;
+      dispatchStatus.textContent = statusLabel;
+    }
+    updateDispatchKPIs(v);
+    filterDeliveryTable();
+    q("dynamic-fleet-cards").querySelectorAll(".vehicle-card").forEach(card => {
+      card.setAttribute("aria-pressed", String(!all && card.dataset.vehicle === v.vehicle));
+    });
+    const swatch = q("dynamic-vehicle-color");
+    swatch.hidden = all;
+    if(v) swatch.style.backgroundColor = v.color;
     const stopSelect = q("dynamic-cancel-stop");
     const old = stopSelect.value;
     stopSelect.replaceChildren();
     for (const row of v?.schedule || []) {
       const option = el("option", null, "#" + row.order + " · " + row.stop_id);
       option.value = row.stop_id;
+      option.dataset.noTranslate = "";
+      option.dir = "auto";
       stopSelect.append(option);
     }
     if ([...stopSelect.options].some((o) => o.value === old))
       stopSelect.value = old;
-    q("dynamic-vehicle-summary").textContent = v
-      ? (v.schedule.length
-          ? "Next #" +
-            v.schedule[0].order +
-            " · " +
-            v.schedule[0].stop_id +
-            " · "
-          : "") +
-        v.pending +
-        " pending · " +
-        v.completed +
-        " completed · " +
-        num(v.available_cm3 / 1000, 1) +
-        " L free · " +
-        clockETA(v.ready_seconds, session.departure_time)
-      : "";
+    const next = v?.schedule[0];
+    const nextId = q("dynamic-next-id");
+    // Delivery IDs are user data, including IDs that resemble UI strings.
+    // Only translate the empty-state label; preserve the exact identifier.
+    nextId.toggleAttribute("data-no-translate", Boolean(next));
+    if (next) nextId.dir = "auto"; else nextId.removeAttribute("dir");
+    nextId.textContent = next ? "#" + next.order + " · " + next.stop_id : "No pending deliveries";
+    q("dynamic-next-label").hidden = !next;
+    q("dynamic-next-eta-field").hidden = !next;
+    q("dynamic-next-eta").textContent = next ? clockETA(next.arrival_seconds,session.departure_time) : "—";
+    q("dynamic-free-capacity").textContent = v ? num(v.available_cm3 / 1000, 1) + " L" : "—";
     const selectingOrder = picking && pickKind === "order";
     q("dynamic-pick-order").setAttribute(
       "aria-pressed",
@@ -95,94 +243,115 @@ window.DynamicDispatch = (() => {
       Boolean(orderPoint),
     );
     const remote = canRemote();
-    q("dynamic-complete").disabled = busy || !v?.pending || (!remote && !storageAvailable);
+    q("fleet-shortcut").disabled = busy || !remote;
     q("dynamic-orders").inert = !remote;
-    q("dynamic-traffic").inert = !remote;
-    q("dynamic-add").disabled = busy || !remote || !v || !orderPoint;
+    orderCapacity(v);
     q("dynamic-cancel").disabled = busy || !remote || !v?.pending;
-    q("dynamic-apply-traffic").disabled = busy || !remote || !trafficPoint;
     q("dynamic-refresh").disabled = busy || !navigator.onLine;
-    if (!remote) {
+    if (!remote || (all && picking && pickKind === "order")) {
       DispatchMap.cancelPick();
       picking = false;
       pickKind = null;
     }
     trafficControls();
-    window.GPSNavigation?.setDispatch(session, v?.vehicle || "");
-    window.GPSNavigation?.setRemoteAllowed(!busy && remote && Boolean(v?.pending));
+    window.FleetTracking?.setDispatch(session, !busy && remote && !picking, () => sync(true, true));
+  }
+  // Keep traffic status readable offline and do not rewrite identical text
+  // every second: the countdown is the only element that needs that cadence.
+  function trafficText(id, value) {
+    const node = q(id);
+    if (node.textContent !== value && node.textContent !== window.OptiI18n.t(value))
+      node.textContent = value;
   }
   function trafficControls() {
     if (!session) return;
+    const remote = canRemote();
     const live = session.traffic.source === "tomtom";
-    if (!canRemote()) {
-      q("dynamic-auto").disabled = true;
-      q("dynamic-live").hidden = true;
-      q("dynamic-live-info").textContent = "Offline or unsynced progress · live traffic and order changes are paused.";
+    const simulated = session.traffic.source === "simulated";
+    const control = session.traffic_control || {};
+    const pending = Boolean(session.metrics.pending);
+    const sampledDate = live ? new Date(session.traffic.sampled_at) : null;
+    const expired = live && (!Number.isFinite(sampledDate.getTime()) || Date.now() - sampledDate.getTime() > 900000);
+    const paused = !remote || !pending;
+    const enabled = session.auto_live || live;
+    const state = q("dynamic-traffic-state");
+    const [label, tone] = !remote ? ["Paused", "muted"]
+      : simulated ? ["Test congestion", "warning"]
+      : control.quota_exhausted ? ["Refresh limit reached", "warning"]
+      : expired ? ["Previous traffic estimate", "warning"]
+      : enabled && (session.auto_error || control.error) ? ["Last update failed", "warning"]
+      : live ? ["Sampled live traffic", "live"]
+      : session.auto_live ? ["Awaiting traffic update", "muted"]
+      : ["Static estimates", "muted"];
+    trafficText("dynamic-traffic-state", label);
+    state.dataset.tone = tone;
+
+    // Keep the disclosure operable when offline; disable all mutation controls.
+    // A sampled plan can still be switched to static even if its source later
+    // becomes unavailable or the free refresh limit is exhausted.
+    q("dynamic-auto").checked = enabled;
+    q("dynamic-auto").disabled =
+      busy || !remote || (!enabled && (!session.live_available || control.quota_exhausted || !pending));
+    const manualWait = Math.max(0, Math.ceil((nextManualAt - Date.now()) / 1000));
+    q("dynamic-live").hidden = !remote || !enabled || control.manual_refresh_allowed === false;
+    q("dynamic-live").disabled =
+      busy || !remote || !session.live_available || !pending || manualWait > 0 || control.quota_exhausted;
+    trafficText("dynamic-live", manualWait > 0 ? "Refresh in " + manualWait + "s" : "Refresh now");
+    for (const id of ["dynamic-pick-traffic", "dynamic-radius", "dynamic-slowdown"])
+      q(id).disabled = busy || paused;
+    q("dynamic-apply-traffic").disabled = busy || paused || !trafficPoint || (picking && pickKind === "traffic");
+    q("dynamic-clear-traffic").hidden = !simulated;
+    q("dynamic-clear-traffic").disabled = busy || !remote || !simulated;
+    const selecting = picking && pickKind === "traffic";
+    q("dynamic-pick-traffic").setAttribute("aria-pressed", String(selecting));
+    trafficText("dynamic-pick-traffic", selecting ? "Click a location on the map…" :
+      trafficPoint ? "Change congestion area" : "Choose congestion area on map");
+
+    if (!remote) {
+      trafficText("dynamic-live-info", "Offline or unsynced progress · live traffic and order changes are paused.");
       return;
     }
-    q("dynamic-auto").checked = session.auto_live || live;
-    q("dynamic-auto").disabled =
-      busy ||
-      !session.live_available ||
-      (!session.metrics.pending && !session.auto_live && !live);
-    q("dynamic-live").hidden = (!session.auto_live && !live) || session.traffic_control?.manual_refresh_allowed === false;
-    const manualWait = Math.max(
-      0,
-      Math.ceil((nextManualAt - Date.now()) / 1000),
-    );
-    q("dynamic-live").disabled =
-      busy ||
-      !session.live_available ||
-      !session.metrics.pending ||
-      manualWait > 0 ||
-      session.traffic_control?.quota_exhausted;
-    q("dynamic-live").textContent =
-      manualWait > 0 ? "Refresh in " + manualWait + "s" : "Refresh now";
-    q("dynamic-clear-traffic").hidden = session.traffic.source !== "simulated";
-    q("dynamic-clear-traffic").disabled =
-      busy || session.traffic.source !== "simulated";
     const pieces = [];
-    if (!session.live_available)
-      pieces.push(
-        "Live traffic is not configured. See the project setup guide.",
-      );
+    if (simulated) pieces.push("Test congestion active; live traffic off.");
     else if (live) {
-      const age = Date.now() - new Date(session.traffic.sampled_at).getTime();
-      pieces.push(
-        "Last update " +
-          new Date(session.traffic.sampled_at).toLocaleTimeString(),
-      );
-      if (age > 900000)
-        pieces.push(session.traffic_control?.manual_refresh_allowed === false ? "Snapshot expired — waiting for automatic update." : "Snapshot expired — refresh before replanning.");
-      else if (session.auto_live && session.metrics.pending) {
-        const seconds = Math.max(
-          0,
-          Math.ceil((nextAutoAt - Date.now()) / 1000),
-        );
+      if (Number.isFinite(sampledDate.getTime()))
+        pieces.push("Last update " + sampledDate.toLocaleTimeString());
+      if (expired) {
+        if (session.auto_live && !control.quota_exhausted)
+          pieces.push(control.manual_refresh_allowed === false ? "Snapshot expired — waiting for automatic update." : "Snapshot expired — refresh before replanning.");
+        else pieces.push("Snapshot expired — switch to static estimates before replanning.");
+      } else if (session.auto_live && pending && !control.quota_exhausted) {
+        const seconds = Math.max(0, Math.ceil((nextAutoAt - Date.now()) / 1000));
         pieces.push("Next update in " + Math.ceil(seconds / 60) + " min");
       }
       if (session.traffic.reordered_vehicles !== undefined)
-        pieces.push(
-          session.traffic.reordered_vehicles + " delivery sequences changed",
-        );
-    } else if (session.traffic.source === "simulated")
-      pieces.push("Test congestion active; live traffic off.");
-    else if (session.auto_live)
-      pieces.push(
-        "Live updates enabled; static estimates until a successful snapshot.",
-      );
+        pieces.push(session.traffic.reordered_vehicles + " delivery sequences changed");
+      if ((!session.auto_live || control.quota_exhausted) && pending) pieces.push("Automatic traffic updates paused.");
+      if (!session.recovered_checkpoint) {
+        const scope = (expired ? "Previous traffic estimate" : "Sampled live traffic") +
+          (Number.isFinite(sampledDate.getTime()) ? " · " + sampledDate.toLocaleTimeString() : "") +
+          (control.quota_exhausted ? " · Refresh limit reached" : "");
+        trafficText("map-data-scope", scope);
+      }
+    } else if (session.auto_live)
+      pieces.push("Live updates enabled; static estimates until a successful snapshot.");
     else
-      pieces.push(
-        "Using static road estimates. Enable live traffic to update automatically.",
-      );
-    if (session.auto_live && !session.metrics.pending)
-      pieces.push("All deliveries processed; automatic updates paused.");
-    if (session.auto_error) pieces.push(session.auto_error);
-    q("dynamic-live-info").textContent = pieces.join(" · ");
+      pieces.push(session.live_available && !control.quota_exhausted
+        ? "Using static road estimates. Enable live traffic to update automatically."
+        : "Static road estimates");
+    if (!session.live_available)
+      pieces.push("Live traffic is not configured. See the project setup guide.");
+    if (control.quota_exhausted) pieces.push("Refresh limit reached");
+    if (session.auto_live && !pending) pieces.push("All deliveries processed; automatic updates paused.");
+    if (session.auto_error || (enabled && control.error))
+      pieces.push(session.auto_error || control.error);
+    trafficText("dynamic-live-info", pieces.join(" · "));
   }
   function setBusy(value) {
     busy = value;
-    if (value) window.GPSNavigation?.setRemoteAllowed(false);
+    if (value) {
+      window.FleetTracking?.setRemote(false);
+    }
     for (const control of q("dynamic-controls").querySelectorAll(
       "button,input,select",
     ))
@@ -199,7 +368,43 @@ window.DynamicDispatch = (() => {
     q("dynamic-event-log").textContent = message;
     notice(message, error);
   }
+  // Order feedback belongs to the operator's current vehicle, not the
+  // global fleet notice. Never carry a prior vehicle's result into a new one.
+  function orderFeedback(message="", error=false, state="") {
+    const box=q("dynamic-order-feedback");
+    box.textContent=message;
+    box.hidden=!message;
+    box.dataset.state=error?"error":state;
+  }
   function render(data, preserveView = false) {
+    const sameSession = session?.session_id === data.session_id;
+    // A driver can complete a stop while the dispatcher is reading its row.
+    // Retain keyboard focus by the canonical identity, not the old DOM node.
+    const tableViewport=q("dynamic-table").closest(".delivery-table-scroll");
+    const tableTop=sameSession?tableViewport.scrollTop:0;
+    // Mobile delivery cards scroll with the document. A background sync can
+    // replace every row, so retain the visible delivery rather than a
+    // numeric scroll position when the operator is reading the list.
+    const phoneAnchors=[];
+    if(sameSession&&narrowLayout.matches){
+      const rect=tableViewport.getBoundingClientRect();
+      const top=Math.max(0,document.querySelector(".topbar")?.getBoundingClientRect().bottom||0);
+      if(rect.bottom>top&&rect.top<innerHeight){
+        for(const row of q("dynamic-table").rows){
+          if(row.hidden||!row.dataset.stop)continue;
+          const bounds=row.getBoundingClientRect();
+          if(bounds.bottom>top&&bounds.top<innerHeight){
+            phoneAnchors.push({stop:row.dataset.stop,status:row.dataset.status,top:bounds.top});
+            if(phoneAnchors.length>=3)break;
+          }
+        }
+      }
+    }
+    const fleetTop=sameSession?q("dynamic-fleet-cards").scrollTop:0;
+    const focused=sameSession?document.activeElement:null;
+    const focusedStop=focused?.closest("#dynamic-table tr[data-stop]")?.dataset.stop;
+    const focusedVehicle=focused?.closest("#dynamic-fleet-cards .vehicle-card")?.dataset.vehicle;
+    if(!sameSession)orderFeedback();
     session = data;
     nextAutoAt =
       Date.now() + Math.max(0, data.next_refresh_seconds || 0) * 1000;
@@ -209,25 +414,22 @@ window.DynamicDispatch = (() => {
     q("plan-form").hidden = true;
     q("dynamic-controls").hidden = false;
     q("dynamic-panel").hidden = false;
+    q("fleet-overview-panel").hidden = false;
     q("manifest-panel").hidden = true;
     q("draft-panel").hidden = true;
     q("dynamic-start").hidden = true;
     q("manifest-link").hidden = true;
     q("reset-routes").hidden = true;
     q("page-title").textContent = "Manage dispatch";
+    const workspaceTab = document.querySelector('nav button[data-page="planner"]');
+    if (workspaceTab.dataset.phase !== "dispatch") {
+      workspaceTab.dataset.phase = "dispatch";
+      workspaceTab.textContent = "Dispatch";
+    }
     q("planner-subtitle").textContent =
-      "Replan the remaining deliveries as conditions change.";
+      "Manage deliveries and track your fleet.";
     q("kpis").hidden = false;
-    setLabels(dynamicLabels);
     const m = data.metrics;
-    setKPIs([
-      duration(m.remaining_duration_seconds),
-      duration(m.remaining_drive_seconds),
-      duration(m.remaining_service_seconds),
-      clockETA(m.finish_seconds, data.departure_time),
-      num(m.pending),
-      num(m.active_vehicles),
-    ]);
     q("map-stage").textContent = "Dynamic dispatch · " + m.pending + " pending";
     const t = data.traffic;
     q("map-data-scope").textContent =
@@ -238,15 +440,8 @@ window.DynamicDispatch = (() => {
           duration(m.traffic_delay_seconds) +
           " estimated added delay"
         : t.source === "tomtom"
-          ? "TomTom snapshot · " +
-            t.usable_samples +
-            "/" +
-            t.attempted +
-            " probes · " +
-            t.matched_edges +
-            " matched directed edges · " +
-            new Date(t.sampled_at).toLocaleTimeString()
-          : "Simulation · Static road estimates";
+          ? "Sampled live traffic · " + new Date(t.sampled_at).toLocaleTimeString()
+          : "Cairo pilot · Travel estimates";
     if (!canRemote() || (data.recovered_checkpoint && data.traffic.source === "tomtom"))
       q("map-data-scope").textContent = "Saved travel estimates · await a fresh traffic update.";
     q("dynamic-progress").textContent =
@@ -256,17 +451,31 @@ window.DynamicDispatch = (() => {
       " pending · " +
       data.cancelled.length +
       " cancelled";
+    const totalStops = data.completed.length + data.pending.length + data.cancelled.length;
+    q("fleet-progress-complete").style.flexBasis = (totalStops ? 100 * data.completed.length / totalStops : 0) + "%";
+    q("fleet-progress-cancelled").style.flexBasis = (totalStops ? 100 * data.cancelled.length / totalStops : 0) + "%";
+    // Keep working vehicles and their delivery history, not unassigned reserve vehicles.
+    const historyVehicles = new Set((data.history || []).map(row => row.vehicle));
+    const operationalFleet = data.fleet.filter(v => v.pending || v.completed || historyVehicles.has(v.vehicle) || v.reserved_cancelled_cm3);
+    const operationalIds = new Set(operationalFleet.map(v => v.vehicle));
     const vehicleSelect = q("dynamic-vehicle"),
-      old = vehicleSelect.value;
+      old = sameSession ? vehicleSelect.value : "";
     vehicleSelect.replaceChildren();
+    if(operationalFleet.length !== 1) {
+      const allOption = el("option", null, "All vehicles");
+      allOption.value = "";
+      vehicleSelect.append(allOption);
+    }
     const cards = q("dynamic-fleet-cards");
     cards.replaceChildren();
-    for (const v of data.fleet) {
+    for (const v of operationalFleet) {
       const option = el("option", null, v.vehicle);
       option.value = v.vehicle;
       vehicleSelect.append(option);
       const card = el("button", "vehicle-card");
       card.type = "button";
+      card.dataset.vehicle = v.vehicle;
+      card.setAttribute("aria-pressed", "false");
       card.style.setProperty("--vehicle", v.color);
       card.append(
         el("strong", null, v.vehicle),
@@ -278,11 +487,7 @@ window.DynamicDispatch = (() => {
         el(
           "small",
           null,
-          "Checkpoint " +
-            clockETA(v.ready_seconds, data.departure_time) +
-            " · " +
-            num(v.available_cm3 / 1000, 1) +
-            " L free",
+          "Free capacity " + num(v.available_cm3 / 1000, 1) + " L",
         ),
         el(
           "small",
@@ -290,12 +495,18 @@ window.DynamicDispatch = (() => {
           "Expected finish " + clockETA(v.finish_seconds, data.departure_time),
         ),
       );
+      const progress = el("div", "vehicle-progress-rail");
+      progress.setAttribute("aria-hidden", "true");
+      const completed = el("span");
+      completed.style.width = (v.pending + v.completed ? 100 * v.completed / (v.pending + v.completed) : 0) + "%";
+      progress.append(completed);
+      card.append(progress);
       card.onclick = () => {
         vehicleSelect.value = v.vehicle;
-        vehicleControls();
-        DispatchMap.selectVehicle(v.vehicle);
+        vehicleSelect.dispatchEvent(new Event("change"));
+        vehicleSelect.focus({preventScroll:true});
         q("dynamic-controls").scrollIntoView({
-          behavior: "smooth",
+          behavior: scrollBehavior(),
           block: "start",
         });
       };
@@ -303,10 +514,17 @@ window.DynamicDispatch = (() => {
     }
     if ([...vehicleSelect.options].some((o) => o.value === old))
       vehicleSelect.value = old;
+    if (!sameSession) {
+      q("dynamic-stop-filter").value = "";
+      q("dynamic-status-filter").value = "";
+    }
     const rows = q("dynamic-table");
     rows.replaceChildren();
     for (const row of data.pending) {
       const tr = el("tr", "stop-row");
+      tr.dataset.vehicle = row.vehicle;
+      tr.dataset.status = "pending";
+      tr.dataset.stop = row.stop_id;
       tr.tabIndex = 0;
       for (const x of [
         row.order,
@@ -339,10 +557,14 @@ window.DynamicDispatch = (() => {
           DispatchMap.focusStop(row.stop_id);
         }
       };
+      decorateDeliveryRow(tr,["Order","Vehicle",null,"Parcels","ETA","Service","Window",null]);
       rows.append(tr);
     }
     for (const row of data.history || []) {
       const tr = el("tr");
+      tr.dataset.vehicle = row.vehicle;
+      tr.dataset.status = row.status === "completed" ? "completed" : "cancelled";
+      tr.dataset.stop = row.stop_id;
       for (const x of [
         row.order ?? "—",
         row.vehicle,
@@ -366,18 +588,44 @@ window.DynamicDispatch = (() => {
         ),
       );
       tr.append(cell);
+      decorateDeliveryRow(tr,["Order","Vehicle",null,"Parcels","ETA","Service","Window",null]);
       rows.append(tr);
     }
     DispatchMap.configureCoverage(catalog?.routing_bounds, true);
     if (!offline.online()) DispatchMap.useOffline();
-    DispatchMap.render(data, false, false, preserveView);
+    DispatchMap.render({...data, fleet: operationalFleet,
+      stops: data.stops.filter(p => !p.vehicle_origin || operationalIds.has(p.vehicle))},
+      false, false, preserveView);
     if (orderPoint) DispatchMap.showPickedPoint(orderPoint.lat, orderPoint.lng);
     vehicleControls();
+    if(sameSession){
+      if(narrowLayout.matches){
+        for(const anchor of phoneAnchors){
+          const row=[...rows.rows].find(r=>r.dataset.stop===anchor.stop&&r.dataset.status===anchor.status&&!r.hidden);
+          if(row){
+            const delta=row.getBoundingClientRect().top-anchor.top;
+            if(Math.abs(delta)>1)window.scrollBy({top:delta,left:0,behavior:"instant"});
+            break;
+          }
+        }
+      }else tableViewport.scrollTop=tableTop;
+      q("dynamic-fleet-cards").scrollTop=fleetTop;
+      if(document.activeElement===document.body||document.activeElement===document.documentElement){
+        let target=focusedStop? [...rows.rows].find(row=>row.dataset.stop===focusedStop && !row.hidden)
+          : focusedVehicle? [...cards.children].find(card=>card.dataset.vehicle===focusedVehicle):null;
+        if((focusedStop||focusedVehicle) && !target)target=q("dynamic-stop-filter");
+        if(target){
+          if(target.tagName==="TR"&&!target.hasAttribute("tabindex"))target.tabIndex=-1;
+          target.focus({preventScroll:true});
+          target.scrollIntoView({behavior:"instant",block:"nearest",inline:"nearest"});
+        }
+      }
+    }
   }
   async function begin() {
     if (!initial || busy || session || isSolving || !offline.online()) return;
     setBusy(true);
-    notice("Starting local dispatch simulation…");
+    notice("Starting dispatch…");
     try {
       const data = await api(
         "/api/v2/dynamic/start",
@@ -398,7 +646,7 @@ window.DynamicDispatch = (() => {
       eventLog(
         storageAvailable
           ? (data.checkpoint_persistent
-            ? "Dispatch saved on this device. Complete stops even without a connection."
+            ? "Saved for offline use."
             : "Dispatch saved on this device. If server recovery fails, export offline progress.")
           : "Dispatch started online. Offline storage is unavailable on this device.",
       );
@@ -408,42 +656,27 @@ window.DynamicDispatch = (() => {
       setBusy(false);
     }
   }
-  function usableGPSOrigin() {
-    const origin = window.GPSNavigation?.replanOrigin();
-    return origin && selected()?.vehicle === origin.vehicle && supported(origin.lat,origin.lng) ? origin : null;
-  }
-  async function replanFromGPS(automatic = false) {
-    if (!session || busy || !canRemote() || picking || !selected()?.pending) return false;
-    const origin = usableGPSOrigin();
-    if (!origin) {
-      if (!automatic) eventLog("GPS position must be fresh and within the supported Cairo area.", true);
-      return false;
-    }
-    return send({kind:"gps_replan",vehicle:origin.vehicle,gps_origin:origin},
-      "Remaining deliveries replanned from your GPS location.");
-  }
   async function send(event, message) {
     if (!session || busy || !canRemote()) return false;
-    const replans = ["add","cancel","traffic_sim","traffic_clear","traffic_live",
-      "traffic_auto_on","traffic_auto_off","traffic_auto_tick"];
-    // GPS transmission is explicit: one manual request, or the driver
-    // has opted in to use fresh location for later replans.
-    if (!event.gps_origin && replans.includes(event.kind) && window.GPSNavigation?.autoEnabled()) {
-      const origin = usableGPSOrigin();
-      if (origin) event = {...event,gps_origin:origin};
-    }
-    if (event.gps_origin) window.GPSNavigation?.markReplanAttempt();
     setBusy(true);
     picking = false;
     pickKind = null;
     DispatchMap.cancelPick();
     const previousRevision = session.revision;
+    const isOrder=event.kind==="add"||event.kind==="cancel";
+    const report=(value,error=false)=>{
+      if(isOrder){
+        q("dynamic-event-log").textContent=value;
+        orderFeedback(value,error,error?"":"success");
+      }else eventLog(value,error);
+    };
     const trafficUpdate = [
       "traffic_live",
       "traffic_auto_on",
       "traffic_auto_tick",
     ].includes(event.kind);
-    notice(
+    if(isOrder)orderFeedback("Replanning remaining deliveries…",false,"pending");
+    else notice(
       trafficUpdate
         ? "Refreshing live traffic…"
         : event.kind === "complete"
@@ -473,7 +706,7 @@ window.DynamicDispatch = (() => {
         notice("Live traffic monitoring active.");
       } else {
         render(data, event.kind === "complete" || Boolean(event.gps_origin));
-        eventLog(
+        report(
           trafficUpdate && data.traffic.source === "tomtom"
             ? message +
                 " · " +
@@ -501,7 +734,7 @@ window.DynamicDispatch = (() => {
           nextAutoAt = Date.now() + 600000;
         }
       }
-      eventLog("Update not applied · " + err.message, true);
+      report("Update not applied · " + err.message, true);
       return false;
     } finally {
       setBusy(false);
@@ -514,7 +747,7 @@ window.DynamicDispatch = (() => {
     );
   }
   function choose(kind) {
-    if (busy || !session || !canRemote()) return;
+    if (busy || !session || !canRemote() || (kind === "order" && !selected())) return;
     picking = true;
     pickKind = kind;
     if (kind === "order") {
@@ -522,10 +755,14 @@ window.DynamicDispatch = (() => {
       DispatchMap.clearPickedPoint();
       q("dynamic-order-point").textContent =
         "Selecting location… click a street inside Cairo.";
+    } else {
+      trafficPoint = null;
+      trafficText("dynamic-traffic-point", "Selecting location… click a street inside Cairo.");
     }
     vehicleControls();
-    notice("Click a street inside the outlined Cairo routing area.");
-    q("map-wrap").scrollIntoView({ behavior: "smooth", block: "center" });
+    if(kind==="order")orderFeedback("Click a street inside the outlined Cairo routing area.");
+    else notice("Click a street inside the outlined Cairo routing area.");
+    q("map-wrap").scrollIntoView({ behavior: scrollBehavior(), block: "center" });
     DispatchMap.pickLocation((lat, lng) => {
       picking = false;
       pickKind = null;
@@ -533,11 +770,10 @@ window.DynamicDispatch = (() => {
         if (kind === "order")
           q("dynamic-order-point").textContent =
             "Outside service area. Pick a Cairo street.";
+        else trafficText("dynamic-traffic-point", "Outside service area. Pick a Cairo street.");
         vehicleControls();
-        notice(
-          "Choose a location inside the outlined Cairo routing area.",
-          true,
-        );
+        if(kind==="order")orderFeedback("Choose a location inside the outlined Cairo routing area.",true);
+        else notice("Choose a location inside the outlined Cairo routing area.",true);
         return;
       }
       const point = {
@@ -554,7 +790,8 @@ window.DynamicDispatch = (() => {
         q("dynamic-traffic-point").textContent = point.lat + ", " + point.lng;
       }
       vehicleControls();
-      notice("Location selected. Apply the change when ready.");
+      if(kind==="order")orderFeedback("Location selected. Apply the change when ready.");
+      else notice("Location selected. Apply the change when ready.");
     });
   }
   function relativeWindow() {
@@ -575,6 +812,11 @@ window.DynamicDispatch = (() => {
   }
   q("dynamic-start").onclick = begin;
   q("dynamic-vehicle").onchange = () => {
+    orderFeedback();
+    // An order location belongs to the previously selected vehicle.
+    if (pickKind === "order") { DispatchMap.cancelPick(); picking=false; pickKind=null; }
+    if (orderPoint) { orderPoint=null; DispatchMap.clearPickedPoint(); }
+    q("dynamic-order-point").textContent="Click a street on the map to place a new delivery.";
     vehicleControls();
     DispatchMap.selectVehicle(q("dynamic-vehicle").value);
   };
@@ -582,35 +824,11 @@ window.DynamicDispatch = (() => {
     const id = q("dynamic-cancel-stop").value;
     if (id) DispatchMap.focusStop(id);
   };
-  async function completeNext() {
-    if (!session || busy || !selected()?.schedule.length) return;
-    const v = selected(), row = v.schedule[0];
-    if (!storageAvailable) {
-      if (!canRemote()) return eventLog("Offline storage is unavailable. Connect before completing a stop.", true);
-      await send({kind: "complete", vehicle: v.vehicle, stop_id: row.stop_id},
-        "Stop completed. Remaining routes recalculated from the vehicle checkpoint.");
-      return;
-    }
-    setBusy(true);
-    try {
-      // Save the precise next stop first. If the network is lost during POST,
-      // the event survives reload and will be reconciled by identity.
-      await offline.queueNext(v.vehicle, row.stop_id, row.order);
-      render(offline.projected(), true);
-      eventLog("Stop completed locally. Progress saved on this device.");
-    } catch (error) {
-      eventLog(error.message, true);
-      return;
-    } finally {
-      setBusy(false);
-    }
-    if (offline.online() && !offline.blocked) sync();
-  }
-  async function sync(force = false) {
+  async function sync(force = false, quiet = false) {
     if (!session || busy || !navigator.onLine || (!force && !offline.online())) return;
     if (!storageAvailable) {
       setBusy(true);
-      try { render(await api(basePath()), true); eventLog("Dispatch status refreshed."); }
+      try { render(await api(basePath()), true); if (!quiet) eventLog("Dispatch status refreshed."); }
       catch (error) { eventLog(error.message, true); }
       finally { setBusy(false); }
       return;
@@ -652,7 +870,7 @@ window.DynamicDispatch = (() => {
       await offline.commitSynced(current, queue);
       offline.setBlocked(false);
       render(current, true);
-      eventLog(queue.length ? "Offline deliveries synchronized successfully." : "Dispatch status refreshed.");
+      if (!quiet || queue.length) eventLog(queue.length ? "Offline deliveries synchronized successfully." : "Dispatch status refreshed.");
     } catch (error) {
       if (error.conflict || error.status === 409 || error.status === 422) offline.setBlocked(true);
       eventLog("Sync not completed · " + error.message, true);
@@ -661,12 +879,11 @@ window.DynamicDispatch = (() => {
       offline.updateStatus();
     }
   }
-  q("dynamic-complete").onclick = completeNext;
   q("dynamic-pick-order").onclick = () => choose("order");
   q("dynamic-pick-traffic").onclick = () => choose("traffic");
   q("dynamic-add-form").onsubmit = async (e) => {
     e.preventDefault();
-    if (!orderPoint || busy || !selected() || !canRemote()) return;
+    if (!orderPoint || busy || !selected() || !canRemote() || !orderCapacity()) return;
     try {
       const ok = await send(
         {
@@ -694,19 +911,27 @@ window.DynamicDispatch = (() => {
         vehicleControls();
       }
     } catch (err) {
-      notice(err.message, true);
+      orderFeedback(err.message, true);
     }
   };
-  q("dynamic-cancel").onclick = () => {
-    if (!selected()?.pending || busy) return;
+  q("dynamic-cancel").onclick = async () => {
+    if (!selected()?.pending || busy || !canRemote()) return;
+    const stopId=q("dynamic-cancel-stop").value, vehicle=selected().vehicle, sid=session.session_id;
+    if(!stopId||!await OptiConfirm.ask({title:"Cancel delivery?",subject:stopId,
+      message:"Cancel this delivery? Its parcel stays aboard.",accept:"Cancel delivery",danger:true
+    }))return;
+    if(session?.session_id!==sid||busy||!canRemote()||selected()?.vehicle!==vehicle||
+      !selected()?.schedule.some(row=>row.stop_id===stopId)){
+      orderFeedback("Route changed. Check the updated deliveries.",true);return;
+    }
     send(
-      { kind: "cancel", stop_id: q("dynamic-cancel-stop").value },
+      { kind: "cancel", stop_id: stopId },
       "Order cancelled. Its parcel stays aboard; remaining stops reoptimized.",
     );
   };
   q("dynamic-traffic-form").onsubmit = (e) => {
     e.preventDefault();
-    if (!trafficPoint || busy) return;
+    if (!trafficPoint || busy || !canRemote() || !session?.metrics.pending || picking) return;
     send(
       {
         kind: "traffic_sim",
@@ -772,7 +997,13 @@ window.DynamicDispatch = (() => {
     const prompt = unsynced
       ? "Discard this dispatch and its unsynced completions? Export progress first if you need to keep it."
       : "Return to the original plan? Current dispatch progress will be discarded and automatic traffic updates will stop.";
-    if (!confirm(window.OptiI18n.t(prompt))) return;
+    const sid=session.session_id, revision=session.revision;
+    if(!await OptiConfirm.ask({title:"Return to planner?",message:prompt,
+      accept:"Return to planner",danger:true}))return;
+    if(session?.session_id!==sid||session.revision!==revision||busy||
+       (offline.get()?.queue.length||0)!==unsynced){
+      eventLog("Dispatch changed. Review before returning to the planner.",true);return;
+    }
     setBusy(true);
     DispatchMap.cancelPick();
     try {
@@ -786,7 +1017,7 @@ window.DynamicDispatch = (() => {
     storageAvailable = false;
     offline.setBlocked(false);
     session = null;
-    window.GPSNavigation?.stop();
+    window.FleetTracking?.setDispatch(null, false);
     nextAutoAt = nextManualAt = 0;
     picking = false;
     pickKind = null;
@@ -794,19 +1025,26 @@ window.DynamicDispatch = (() => {
     orderPoint = trafficPoint = null;
     q("dynamic-controls").hidden = true;
     q("dynamic-panel").hidden = true;
+    q("fleet-overview-panel").hidden = true;
     q("plan-form").hidden = false;
     q("page-title").textContent = "Plan deliveries";
+    const workspaceTab = document.querySelector('nav button[data-page="planner"]');
+    workspaceTab.dataset.phase = "planner";
+    workspaceTab.textContent = "Plan";
     q("planner-subtitle").textContent = "Choose stops and prepare your fleet.";
     q("map-data-scope").textContent =
-      "Central Cairo · Simulation estimates · Static roads";
+      "Cairo pilot · Travel estimates";
     setLabels(defaultLabels);
+    const finishTitle = q("metric-finish").closest("article");
+    delete finishTitle.dataset.explanation;
+    finishTitle.title = "Clock time when the last vehicle finishes";
     setBusy(false);
     DispatchMap.configureCoverage(
       catalog?.routing_bounds,
       q("input-mode").value !== "catalog",
     );
     renderPlan(initial, false);
-    notice("Simulation ended. Original delivery plan restored.");
+    notice("Original delivery plan restored.");
     applyConnectivity();
   };
   function restore(record) {
@@ -817,7 +1055,7 @@ window.DynamicDispatch = (() => {
     setBusy(false);
     eventLog(offline.online()
       ? "Saved dispatch opened. Checking server progress."
-      : "Saved dispatch opened offline. You can complete the next stops.");
+      : "Saved dispatch opened offline. Delivery updates need a connection.");
     if (offline.online()) sync(true);
   }
   function connectivityChanged() {
@@ -828,5 +1066,5 @@ window.DynamicDispatch = (() => {
     }
     if (!busy) vehicleControls();
   }
-  return { setPlan, restore, connectivityChanged, replanFromGPS, isActive: () => Boolean(session || busy) };
+  return { setPlan, restore, connectivityChanged, isActive: () => Boolean(session || busy) };
 })();

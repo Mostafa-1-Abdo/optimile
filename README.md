@@ -13,8 +13,10 @@
   [![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://optimile-v2-production.up.railway.app/docs)
   [![License MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-  [Live demo](https://optimile-v2-production.up.railway.app/) · [Documentation](#documentation) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap) · [V1](https://github.com/Mostafa-1-Abdo/optimile/tree/v1)
+  [Stable V2.0.0 demo](https://optimile-v2-production.up.railway.app/) · [Documentation](#documentation) · [Benchmarks](#verified-benchmarks) · [Roadmap](#roadmap) · [V1](https://github.com/Mostafa-1-Abdo/optimile/tree/v1)
 </div>
+
+> **V2.1.0 development candidate:** redesigned dispatcher and driver workspaces, Driver Mode, GPS navigation and Fleet Tracking are being tested here. The linked public demo remains on the stable [V2.0.0 release](https://github.com/Mostafa-1-Abdo/optimile/tree/v2.0.0); this candidate has not been released or deployed.
 
 ## Overview
 
@@ -87,17 +89,19 @@ OR-Tools achieved a mean per-route reduction of **21.05%** relative to the simul
 
 See the [research guide](docs/v2-research.md) for the experiment, fixture and real-data intake workflows.
 
-## Route Intelligence Dashboard
+## Dispatch Workspace
 
-[Open the live demo](https://optimile-v2-production.up.railway.app/). Explore with the built-in fictional deliveries or the [Cairo example CSV](examples/cairo_demo_stops.csv).
+Explore with the built-in fictional deliveries or the [Cairo example CSV](examples/cairo_demo_stops.csv). To use the workspace described below, run the [V2.1 candidate locally](docs/v2-simulation.md#start-locally). The [public demo](https://optimile-v2-production.up.railway.app/) remains on V2.0.0.
 
-- **Plan a dispatch:** select demo deliveries, import a manifest, or place the depot and stops on the map; configure shared/individual vehicle capacities and enable hard delivery windows if required.
+- **Plan a dispatch:** select demo deliveries, import a manifest, or place the depot and stops on the map; configure up to six available vehicles, shared/individual capacities and hard delivery windows if required. The solver can use fewer vehicles than available.
 - **Inspect routes:** numbered stops, animated road paths, per-vehicle filtering, full-screen map, schedule diagnostics and CSV/JSON exports.
-- **Adapt the plan:** complete deliveries, add or cancel orders, and replan outstanding stops. Optional sampled TomTom traffic can update estimates and route order within a shared request budget.
-- **Work offline:** install the PWA, cache the named Cairo basemap and complete deliveries in the saved sequence; queued completions synchronize after reconnecting. New optimization and traffic updates require internet.
-- **GPS preview:** opt in during an active dispatch to view position and remaining route progress. When online, replan from a fresh GPS fix; foreground-only, with passive fixes retained on-device. Real-road mobile validation is pending.
+- **Adapt the plan:** dispatchers add or cancel orders and replan outstanding stops; drivers confirm their deliveries. Optional sampled TomTom traffic can update estimates and route order within a shared request budget.
+- **Saved routes:** save a plan locally for review or CSV/JSON export. Re-optimize before starting a new dispatch from a saved plan. Plans and recovery progress stay in the current browser; there is no account-based or cross-device saved-plan sync.
+- **Work offline:** install the PWA through Settings, cache the named Cairo basemap and view saved dispatches. New delivery confirmations, optimization and live traffic require connectivity; existing legacy queued completions can still synchronize.
+- **Driver Mode & Fleet Tracking (V2.1 candidate):** issue revocable, vehicle-scoped driver invitations; drivers can complete assigned stops on a separate device. Dispatch sees shared fictional positions and completion progress; opt-in real GPS sharing is limited to a private, explicitly configured deployment.
+- **Driver GPS preview:** start navigation from the assigned driver page to view position and remaining route progress. Optional location sharing is separate. In local/private sessions, replan from a fresh GPS fix; foreground-only, with passive fixes retained on-device. Real-road mobile validation is pending.
 
-The workspace supports Arabic/English, light/dark modes and an independent local research interface. User instructions and setup details are in the [V2 guide](docs/v2-simulation.md).
+**Settings** contains English/Arabic (RTL), light/dark appearance, desktop map/controls placement and the dispatcher installation option. The selected preferences persist on that device; mobile uses its own single-column layout. The separate local research interface remains available. User instructions and setup details are in the [V2 guide](docs/v2-simulation.md).
 
 ## Project Structure
 
@@ -133,7 +137,7 @@ Only placeholders are tracked under `data_v2/` and `workspace_v2/`. V1 source is
 | --- | --- |
 | [Setup & reproducibility](docs/v2-simulation.md) | Local bundle, launcher, workspace, model experiments, offline and GPS behavior |
 | [Deployment](docs/deployment.md) | Docker, Railway, runtime configuration and traffic limits |
-| [API reference](https://optimile-v2-production.up.railway.app/docs) | FastAPI endpoint schemas |
+| [Stable API reference](https://optimile-v2-production.up.railway.app/docs) | Public V2.0.0 endpoint schemas; the local candidate exposes its own `/docs` |
 | [Research & localization](docs/v2-research.md) | Benchmarks, matrix-level experiments and real-data intake |
 | [Route data contract](docs/localization.md) | Normalized manifests, matrices, audits and CLI commands |
 | [Egyptian data requirements](docs/egypt-data-intake.md) | Data permissions, schema and validation requirements |
@@ -142,13 +146,13 @@ Only placeholders are tracked under `data_v2/` and `workspace_v2/`. V1 source is
 
 - Bounded central Cairo routing coverage and synthetic delivery labels; independent Egyptian courier validation remains necessary.
 - Sampled live traffic covers only part of the road graph; ETAs and savings are estimates rather than operational guarantees.
-- GPS is a foreground route-progress preview, not turn-by-turn navigation or background fleet tracking; physical-road testing is outstanding.
+- GPS and fleet position sharing are foreground-only previews; real-road mobile testing is outstanding. Driver links are temporary capabilities, not permanent accounts or an authenticated fleet database.
 - Capacity represents parcel volume. Hard service-start windows are optional, with infeasible plans reported by the solver.
-- The public demo has no authentication, durable fleet database or tenant isolation. Use fictional stops only.
+- The public demo has no account authentication, durable fleet database or production tenant isolation. Use fictional stops only; real fleet GPS sharing is disabled.
 
 ## Roadmap
 
-Next steps are real-road GPS testing, dedicated driver workflows and fleet tracking, proof of delivery, operational analytics, and gradual regional coverage expansion. V3 aims to train and evaluate with approved, anonymized Egyptian delivery records.
+Next steps are real-road GPS testing, production account authentication and durable driver/fleet identity, proof of delivery, operational analytics, and gradual regional coverage expansion. V3 aims to train and evaluate with approved, anonymized Egyptian delivery records.
 
 ## Attribution & License
 

@@ -3,11 +3,11 @@
  */
 "use strict";
 // Bump this version whenever the app shell or bundled map changes.
-const CACHE = "optimile-shell-v2-20261231-gps-brand-1";
+const CACHE = "optimile-shell-v2-20270101-workspace";
 const ROOT = "/static/v2/";
 const SHELL = ["/", "/brand/logo-dark.png", "/brand/logo-light.png",
   ROOT + "manifest.webmanifest", ROOT + "icon-192.png", ROOT + "icon-512.png",
-  ...["product.css", "rtl.css", "i18n.js", "offline.js", "map.js", "saved.js", "app.js", "gps.js", "dynamic.js",
+  ...["workspace-ui.css", "product.css", "rtl.css", "basemap-style.js", "map-fullscreen.js", "i18n.js", "settings.js", "confirm-action.js", "offline.js", "map.js", "saved.js", "app.js", "fleet.js", "fleet.css", "dynamic.js",
     "vendor/leaflet/leaflet.css", "vendor/leaflet/leaflet.js"].map(x => ROOT + x),
   ...["layers.png","layers-2x.png","marker-icon.png","marker-icon-2x.png","marker-shadow.png"]
     .map(x => ROOT + "vendor/leaflet/images/" + x)];
@@ -33,9 +33,11 @@ self.addEventListener("install", (event) => {
 });
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
+    // Stop the previous worker receiving new client requests before removing
+    // its shell; otherwise an old worker can reopen a just-deleted cache.
+    await self.clients.claim();
     for (const name of await caches.keys())
       if (name.startsWith("optimile-shell-") && name !== CACHE) await caches.delete(name);
-    await self.clients.claim();
   })());
 });
 self.addEventListener("message", (event) => {

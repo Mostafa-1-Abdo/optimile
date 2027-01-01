@@ -1,5 +1,5 @@
 const test = require("node:test"), assert = require("node:assert/strict");
-const g = require("../src/serving/v2_web/gps.js");
+const g = require("../src/serving/v2_web/navigation-geometry.js");
 const route = (path, cut=path.length-1) => ({path, stop_path_indices:
   cut===path.length-1 ? [{stop_id:"A",path_index:cut}] :
     [{stop_id:"A",path_index:cut},{stop_id:"B",path_index:path.length-1}]});
@@ -53,37 +53,24 @@ test("reject mismatched boundaries and tolerate coincident next stops",()=>{
   assert.equal(g.remaining(p,0).totalDrive,360);
 });
 
-test("Start GPS preserves either selected map layer",()=>{
-  const vm = require("node:vm"), fs = require("node:fs");
-  const source = fs.readFileSync(require.resolve("../src/serving/v2_web/gps.js"),"utf8");
-  for (const chosen of ["street","offline"]) {
-    const elements = new Map();
-    const el = id => {
-      if (!elements.has(id)) elements.set(id,{
-        hidden:false,dataset:{},setAttribute(){},
-        closest(){return {classList:{toggle(){}}};}
-      });
-      return elements.get(id);
-    };
-    let mode=chosen, selected, watchCount=0;
-    const window={isSecureContext:true,addEventListener(){}};
-    vm.runInNewContext(source,{
-      window, document:{getElementById:el,visibilityState:"visible",addEventListener(){}},
-      navigator:{geolocation:{watchPosition(){watchCount++;return 1;},clearWatch(){}}},
-      DispatchMap:{setGPS(){},selectVehicle(v){selected=v;},useOffline(){mode="offline";}},
-      setInterval(){}
-    });
-    const r={...route([[31.25,30.05],[31.251,30.05]]),vehicle:"V1"};
-    window.GPSNavigation.setDispatch({
-      session_id:"fixture",map:{paths:[r]},
-      fleet:[{vehicle:"V1",schedule:schedule.slice(0,1)}]
-    },"V1");
-    el("gps-toggle").onclick();
-    assert.equal(mode,chosen);
-    assert.equal(selected,"V1");
-    assert.equal(watchCount,1);
-    assert.equal(el("gps-card").dataset.state,"waiting");
-    el("gps-toggle").onclick();
-    assert.equal(mode,chosen);
-  }
+test("driver GPS starts locally without changing the chosen map or uploading a position",()=>{
+  const vm=require("node:vm"),fs=require("node:fs");
+  const source=fs.readFileSync(require.resolve("../src/serving/v2_web/driver-navigation.js"),"utf8");
+  const elements=new Map(), el=id=>{
+    if(!elements.has(id))elements.set(id,{hidden:false,dataset:{},setAttribute(){},closest(){return {dataset:{}};}});
+    return elements.get(id);
+  };
+  let watchCount=0, uploadCount=0;
+  const window={NavigationGeometry:g,isSecureContext:true,addEventListener(){}};
+  vm.runInNewContext(source,{window,document:{getElementById:el,visibilityState:"visible",addEventListener(){}},
+    navigator:{onLine:true,geolocation:{watchPosition(){watchCount++;return 1;},clearWatch(){}}},setInterval(){}});
+  const driver=window.createDriverNavigation({visual(){},replan(){uploadCount++;}});
+  const r=route([[31.25,30.05],[31.251,30.05]]);
+  driver.setView({...r,vehicle:"V1",schedule:schedule.slice(0,1),pending:1,replan_allowed:true});
+  el("driver-nav-toggle").onclick();
+  assert.equal(watchCount,1);
+  assert.equal(uploadCount,0);
+  assert.equal(el("driver-nav-state").textContent,"Waiting for a fresh GPS position…");
+  el("driver-nav-toggle").onclick();
+  assert.equal(el("driver-nav-state").textContent,"GPS off");
 });

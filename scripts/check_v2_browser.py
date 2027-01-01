@@ -7,6 +7,7 @@ It never downloads map tiles from the public service.
 """
 
 from __future__ import annotations
+from scripts.check_product_ui import settings_toggle
 import argparse
 import base64
 import csv
@@ -179,7 +180,6 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             )
             assert page.locator("#map-wrap").get_attribute("data-mode") == "street"
             page.locator("#offline-map").click()
-            page.locator("#schedule-details summary").click()
             page.locator("#baseline").click()
             assert page.locator("#baseline").get_attribute("aria-pressed") == "true"
             page.locator("#stops-table tr").first.click()
@@ -255,6 +255,20 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             ]
             total = sum(s["completion_seconds"] for s in active_schedules)
             service = sum(s["service_seconds"] for s in data["stops"] if not s.get("depot"))
+            # Metrics follow the selected vehicle, while exports retain the
+            # complete fleet. Verify both scopes with actual model results.
+            selected = next(v for v in data["plan"]["vehicle_routes"]
+                            if v["vehicle_id"] == "Vehicle 1")
+            schedule = selected.get("schedule") or selected.get("diagnostic_schedule")
+            selected_ids = set(next(r["sequence"][1:] for r in data["routes"]
+                                    if r["vehicle"] == "Vehicle 1"))
+            selected_service = sum(s["service_seconds"] for s in data["stops"]
+                                   if s["id"] in selected_ids)
+            assert page.locator("#metric-total").inner_text() == display_duration(schedule["completion_seconds"])
+            assert page.locator("#metric-service").inner_text() == display_duration(selected_service)
+            assert page.locator("#metric-drive").inner_text() == display_duration(selected["drive_seconds"])
+            assert page.locator("#metric-stops").inner_text() == str(len(selected_ids))
+            page.locator("#vehicle-filter").select_option("")
             assert page.locator("#metric-total").inner_text() == display_duration(total)
             assert page.locator("#metric-service").inner_text() == display_duration(service)
             assert page.locator("#metric-drive").inner_text() == display_duration(data["plan"]["total_drive_seconds"])
@@ -284,7 +298,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
                 return page.evaluate("""() => {
                     const img = document.getElementById("brand-logo");
                     const a = img.getBoundingClientRect(), b = img.closest(".brand").getBoundingClientRect();
-                    return img.complete && img.naturalWidth === 800 && !!getComputedStyle(img).clipPath &&
+                    return img.complete && img.naturalWidth === 800 &&
                       a.top + a.height * 58/450 >= b.top - 1 &&
                       a.top + a.height * 334/450 <= b.bottom + 1 &&
                       getComputedStyle(document.querySelector(".topbar")).borderBottomColor !== "rgba(0, 0, 0, 0)";
@@ -293,7 +307,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             if screenshot_dir:
                 page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_dark.png"))
             dark_box = page.locator("#map-wrap").bounding_box()
-            page.locator("#theme").click()
+            settings_toggle(page, "#theme")
             page.wait_for_timeout(400)
             assert logo_fits()
             light_box = page.locator("#map-wrap").bounding_box()
@@ -301,16 +315,17 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             assert abs(dark_box["height"] - light_box["height"]) < 2, (dark_box, light_box)
             if screenshot_dir:
                 page.screenshot(path=str(Path(screenshot_dir) / "02_laptop_light.png"))
-            # The floating summary must not obscure attribution.
+            # The summary can be above or below the map; it must never obscure attribution.
             dock = page.locator("#kpis").bounding_box()
             attribution = page.locator(".leaflet-control-attribution").bounding_box()
-            assert dock["y"] >= attribution["y"] + attribution["height"], (dock, attribution)
+            assert (dock["y"] + dock["height"] <= attribution["y"] or
+                    dock["y"] >= attribution["y"] + attribution["height"]), (dock, attribution)
             page.locator("#fullscreen").click()
             page.wait_for_function("document.getElementById('fullscreen').getAttribute('aria-pressed') === 'true'")
             assert page.locator("#map").bounding_box()["width"] > 1300
             page.locator("#fullscreen").click()
             page.wait_for_function("document.getElementById('fullscreen').getAttribute('aria-pressed') === 'false'")
-            page.locator("#theme").click()
+            settings_toggle(page, "#theme")
             page.set_viewport_size({"width": 1440, "height": 1250})
             # Manual creation: coverage stays visible on the freely pannable
             # world street map, and switching Offline preserves private edits.
@@ -406,7 +421,8 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             assert page.locator("#saved-results .saved-card").count() == 1
             before = len(tiles)
             page.locator("#saved-results button", has_text="Open plan").click()
-            assert "Saved dispatch restored" in page.locator("#notice").inner_text()
+            assert "Saved plan for review. Optimize again to start a dispatch." in page.locator("#notice").inner_text()
+            assert page.locator("#dynamic-start").is_hidden()
             assert (
                 len(tiles) == before
                 and page.locator("#map-wrap").get_attribute("data-mode") == "offline"
@@ -420,6 +436,7 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.locator("#saved-link").click()
             page.on("dialog", lambda dialog: dialog.accept())
             page.locator("#saved-results button", has_text="Delete").click()
+            page.locator("#action-confirm-submit").click()
             assert page.locator("#saved-results .saved-card").count() == 0
             page.locator('nav button[data-page="planner"]').click()
             # CSV sample input is also local and contains no reference truth.
@@ -446,10 +463,10 @@ def check(chromium_path=None, port=8765, screenshot_dir=None):
             page.locator("#run").click()
             solved()
             page.wait_for_function("document.getElementById('map-wrap').dataset.routeState === 'complete'")
-            page.locator("#theme").click()
+            settings_toggle(page, "#theme")
             assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-light.png"
             shot("05_light.png")
-            page.locator("#theme").click()
+            settings_toggle(page, "#theme")
             assert page.locator("#brand-logo").get_attribute("src") == "/brand/logo-dark.png"
             shot("05_dark.png")
             page.set_viewport_size({"width": 390, "height": 844})

@@ -1664,7 +1664,8 @@ body.map-expanded {
 }
 .vehicle-origin-pin {
   background: var(--pin);
-  color: #fff;
+  /* All six fleet colors give at least 4.5:1 against #111. */
+  color: #111;
   font-size: 11px;
   border: 2px solid white;
   font-weight: 800;
@@ -1758,7 +1759,7 @@ body.map-expanded {
 .gps-heading p { color:var(--muted); font-size:12px; margin:3px 0 0; }
 .gps-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .gps-actions button { min-height:36px; font-size:12px; padding:7px 10px; }
-#gps-toggle[aria-pressed="true"], #gps-follow[aria-pressed="true"] {
+#driver-nav-toggle[aria-pressed="true"], #driver-nav-follow[aria-pressed="true"] {
   background:var(--accent-soft); color:var(--accent-ink); border-color:var(--accent);
 }
 .gps-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:8px; margin-block-start:10px; }
@@ -1794,3 +1795,39 @@ body.map-expanded {
   .map-panel.has-gps:not(.expanded-map):not(:fullscreen) #map-wrap { height:350px; }
 }
 @media(pointer:coarse) { .gps-actions button { min-height:42px; } }
+
+/* Product UI: use the map and actions as the hierarchy, not status paragraphs. */
+.configuration{padding-top:14px}
+.config-head{margin-bottom:20px}
+.config-head h1{white-space:normal;font-size:clamp(30px,3vw,48px);line-height:1.12}
+.config-head p{font-size:15px;line-height:1.45;margin-top:8px}
+.brand-accent{margin-bottom:14px}
+.source-tabs{margin-bottom:20px}
+.advanced>.field-hint,.advanced>p{font-size:13px}
+.selected-vehicle{display:grid;gap:10px;margin:12px 0 0;padding:13px;background:var(--raised);border:1px solid var(--line);border-radius:9px}
+.next-stop-label{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}
+.next-stop-label span,.selected-vehicle-stats span span{color:var(--muted);font-size:13px}
+.next-stop-label strong{font-size:19px;overflow-wrap:anywhere}
+.selected-vehicle-stats{border-top:1px solid var(--line);padding-top:9px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.selected-vehicle-stats>span{display:grid;min-width:0}
+.selected-vehicle-stats strong{font-size:17px;line-height:1.3}
+.fleet-shortcut{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;min-height:44px;font-size:14px}
+.dispatch-links #dynamic-start{background:var(--button);color:var(--button-text);border-color:var(--button);font-size:15px;padding:11px 18px;min-height:43px}
+.dispatch-links #dynamic-start:hover{opacity:.9}
+#gps-card[data-state="idle"] .gps-metrics,#gps-card[data-state="finished"] .gps-metrics{display:none}
+#gps-card[data-state="idle"] .gps-hint{display:none}
+.gps-heading strong{font-size:15px}
+.gps-heading p{font-size:13px}
+.help-offline-heading{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:18px}
+.help-offline-heading h3{margin:0}
+.help-offline-heading .fine{margin:0}
+.help-offline-heading button{margin-inline-start:auto}
+@media(max-width:760px){.configuration{padding-top:0}.config-head h1{font-size:32px}.config-head{margin-bottom:14px}}
+
+/* Fleet view: the selector is the control; colors below the map are just a key. */
+.vehicle-selection-color{display:inline-block;width:11px;height:11px;border-radius:50%;margin-inline-start:6px;vertical-align:middle}
+.legend span.legend-item{padding:0;cursor:default;border:0}
+
+/* Preserve a clear gap from labels to the accessible keyboard focus ring. */
+#dynamic-controls > label[for="dynamic-vehicle"]{display:block;line-height:1.4;margin-block:5px 10px;font-weight:600}
+#dynamic-vehicle-summary{margin-bottom:14px}

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.simulation import dynamic, traffic
 from .dispatch_checkpoint import CheckpointCodec, MAX_TOKEN
+from .fleet_tracking import register_fleet_routes
 
 
 class StartRequest(BaseModel):
@@ -292,3 +293,6 @@ def register_dynamic_routes(app, artifact_dir, load_graph, *, cache=None, prepar
                 while len(ended) > 256:
                     ended.pop(next(iter(ended)))
             return {"ended": True}
+
+    # Driver access uses the same dispatch lock and lifecycle; links are volatile.
+    register_fleet_routes(app, sessions, cleanup, get_session, lock, artifact_dir, load_graph)

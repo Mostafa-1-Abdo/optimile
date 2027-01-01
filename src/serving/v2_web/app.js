@@ -6,6 +6,17 @@ const q = (id) => document.getElementById(id),
     if (text !== undefined) n.textContent = text;
     return n;
   };
+// Vector arrows are consistent across Latin/Arabic system fonts.
+function inlineArrow(diagonal=false) {
+  const span=el("span","inline-arrow");
+  span.setAttribute("aria-hidden","true");
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+  for(const [key,value] of Object.entries({width:"16",height:"16",viewBox:"0 0 16 16",fill:"none",stroke:"currentColor",
+    "stroke-width":"1.7","stroke-linecap":"round","stroke-linejoin":"round"}))svg.setAttribute(key,value);
+  path.setAttribute("d",diagonal?"M4 12 12 4M6 4h6v6":"M2 8h11m-4-4 4 4-4 4");
+  svg.append(path);span.append(svg);
+  return span;
+}
 const num = (x, d = 0) =>
   Number.isFinite(x)
     ? x.toLocaleString("en-US", {
@@ -22,8 +33,8 @@ const mins = (s) => (Number.isFinite(s) ? num(s / 60, 1) + " min" : "—");
 function clockETA(seconds, departure) {
   if (!Number.isFinite(seconds)) return "—";
   if (!departure) return duration(seconds);
-  const [h, m] = departure.split(":").map(Number),
-    total = h * 60 + m + Math.round(seconds / 60),
+  const [h, m, sec=0] = departure.split(":").map(Number),
+    total = Math.round((h*3600 + m*60 + sec + seconds)/60),
     days = Math.floor(total / 1440),
     within = ((total % 1440) + 1440) % 1440,
     hour = String(Math.floor(within / 60)).padStart(2, "0"),
@@ -35,6 +46,8 @@ function clockETA(seconds, departure) {
 let catalog = null,
   last = null,
   customCSV = null,
+  customFilename = null,
+  csvImportGeneration = 0,
   showBaseline = false,
   manifestRows = [],
   estimatedDutyHours = null,
@@ -51,6 +64,8 @@ let catalog = null,
   plannerDueAt = 0,
   plannerManualAt = 0;
 const plannerReceivedAt = new WeakMap();
+// Explicit JS scrolling must also honor the operating-system motion preference.
+const scrollBehavior = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 async function api(path, options = {}) {
   let res;
   try {
@@ -75,13 +90,28 @@ async function api(path, options = {}) {
 function notice(text, error = false) {
   q("notice").textContent = text;
   q("notice").classList.toggle("error", error);
+  // A ready button or a rendered plan already conveys successful routine states.
+  q("notice").hidden = !error && ["Ready to plan.","Ready to optimize.","Saved for offline use.","Dispatch plan generated.","Dispatch status refreshed."].includes(text);
+}
+// Explicit optimization failures must be visible even when the user
+// clicked Optimize near the bottom of a narrow scrolling workspace.
+function revealPlannerError() {
+  const error=q("notice");
+  if(!error.classList.contains("error")||error.hidden)return;
+  error.focus({preventScroll:true});
+  error.scrollIntoView({block:"nearest",behavior:scrollBehavior()});
+}
+function plannerFailureText(reason) {
+  return reason==="No feasible candidate found within solver settings; infeasibility is not certified."
+    ? "No feasible route was found within the search limit. Try adjusting delivery windows or vehicle capacity."
+    : reason;
 }
 q("baseline").onclick = () => {
   showBaseline = !showBaseline;
   q("baseline").setAttribute("aria-pressed", String(showBaseline));
   DispatchMap.setCompare(showBaseline);
   if (showBaseline)
-    q("map-wrap").scrollIntoView({ behavior: "smooth", block: "center" });
+    q("map-wrap").scrollIntoView({ behavior: scrollBehavior(), block: "center" });
 };
 const theme = q("theme");
 function setTheme(dark) {
@@ -93,7 +123,8 @@ function setTheme(dark) {
   );
   q("brand-logo").src = dark ? "/brand/logo-dark.png" : "/brand/logo-light.png";
   DispatchMap.themeChanged();
-  requestAnimationFrame(() => DispatchMap.fit());
+  // Changing appearance must keep the operator's current map zoom and pan.
+  // Actual size changes are already handled by the map resize observer.
   try {
     localStorage.setItem("optimile-theme", dark ? "dark" : "light");
   } catch (e) {}
@@ -122,14 +153,29 @@ function filteredRows() {
       (!search || r.id.toLowerCase().includes(search)),
   );
 }
+// Desktop keeps the semantic schedule table. At phone widths CSS presents
+// the same cells as a compact delivery card, with localized field labels.
+function decorateDeliveryRow(row,labels) {
+  row.setAttribute("role","row");
+  [...row.cells].forEach((cell,i)=>{
+    cell.setAttribute("role","cell");
+    if(labels[i])cell.dataset.label=labels[i];
+  });
+}
 function renderManifest() {
   const body = q("stops-table");
   body.replaceChildren();
   const filtered = filteredRows();
-  q("visible-stops").textContent =
-    `${filtered.length} / ${manifestRows.length} stops`;
+  const vehicle = q("vehicle-filter").value;
+  const scopedTotal = vehicle ? manifestRows.filter(r => r.vehicle === vehicle).length : manifestRows.length;
+  q("visible-stops").textContent = `${filtered.length} / ${scopedTotal} stops`;
+  q("planned-table-empty").hidden = filtered.length > 0;
+  q("vehicle-cards").querySelectorAll(".vehicle-card").forEach(card => {
+    card.setAttribute("aria-pressed",String(Boolean(vehicle && card.dataset.vehicle === vehicle)));
+  });
   for (const r of filtered) {
     const tr = el("tr", "stop-row");
+    tr.dataset.stop=r.id;
     tr.tabIndex = 0;
     tr.setAttribute("aria-label", "Show " + r.id + " on map");
     tr.onclick = () => DispatchMap.focusStop(r.id);
@@ -167,12 +213,41 @@ function renderManifest() {
       );
     td.append(pill);
     tr.append(td);
+    decorateDeliveryRow(tr,["Order","Vehicle",null,"Packages","Service","ETA","Window",null]);
     body.append(tr);
   }
 }
+// Map-to-schedule navigation uses the exact canonical identifier, never
+// an interpolated CSS selector. Keep the same active vehicle unless hidden.
+function locateDeliveryRow(row) {
+  if(!row)return;
+  if(!row.hasAttribute("tabindex"))row.tabIndex=-1;
+  row.classList.add("is-located");
+  row.focus({preventScroll:true});
+  row.scrollIntoView({behavior:scrollBehavior(),block:"center",inline:"nearest"});
+  setTimeout(()=>row.classList.remove("is-located"),2500);
+}
+window.addEventListener("optimile-locate-delivery",event=>{
+  if(event.detail.dynamic || last?.status!=="feasible")return;
+  const id=event.detail.id;
+  let row=[...q("stops-table").rows].find(r=>r.dataset.stop===id);
+  if(!row){
+    const delivery=manifestRows.find(r=>r.id===id);
+    if(!delivery)return;
+    if(q("vehicle-filter").value && q("vehicle-filter").value!==delivery.vehicle){
+      q("vehicle-filter").value=delivery.vehicle;
+      q("vehicle-filter").dispatchEvent(new Event("change"));
+    }
+    q("stop-filter").value="";
+    renderManifest();
+    row=[...q("stops-table").rows].find(r=>r.dataset.stop===id);
+  }
+  locateDeliveryRow(row);
+});
 q("vehicle-filter").onchange = () => {
   renderManifest();
   DispatchMap.selectVehicle(q("vehicle-filter").value);
+  updatePlanKPIs(last,q("vehicle-filter").value);
 };
 q("stop-filter").oninput = renderManifest;
 q("download-csv").onclick = () => {
@@ -232,32 +307,34 @@ function scheduleMetrics(schedules, data) {
   const known =
     schedules.length === data.routes.length &&
     schedules.every((s) => Number.isFinite(s.completion_seconds));
-  const peak = known
-    ? Math.max(...schedules.map((s) => s.completion_seconds))
-    : null;
   estimatedDutyHours = known
     ? schedules.reduce((n, s) => n + s.completion_seconds, 0) / 3600
     : null;
   costEstimate();
-  const deliveryStops = data.stops.filter((p) => !p.depot);
-  const service = deliveryStops.every((p) => Number.isFinite(p.service_seconds))
-    ? deliveryStops.reduce((n, p) => n + p.service_seconds, 0)
-    : null;
   const waiting = all.every((p) => Number.isFinite(p.wait_seconds))
     ? all.reduce((n, p) => n + p.wait_seconds, 0)
     : null;
   const late = all.every((p) => Number.isFinite(p.lateness_seconds))
     ? all.filter((p) => p.lateness_seconds > 0).length
     : null;
-  for (const [value, label] of [
-    [duration(peak), "EST. COMPLETION"],
-    [duration(service), "TOTAL SERVICE"],
-    [duration(waiting), "TOTAL WAITING"],
-    [num(late), "LATE STOPS (EST.)"],
+  // The KPI strip already reports service and completion. Show only
+  // additional window information, scoped to the selected route/fleet.
+  // With windows not enforced, retain nonzero diagnostics as estimates.
+  const enforce = data.dynamic_seed?.enforce_windows ??
+    (data.plan.enforce_windows === true || data.plan.capacity_only === false);
+  const hasWindows = data.stops.some(p=>!p.depot && p.has_time_window === true);
+  if (!hasWindows || (!enforce && waiting === 0 && late === 0)) return;
+  container.append(el("span", "window-summary-context",
+    enforce ? "Delivery windows" : "Window estimates (not enforced)"));
+  for (const [id, value, label] of [
+    ["window-waiting", duration(waiting), "Waiting time"],
+    ["window-late", num(late), "Late stops (est.)"],
   ]) {
-    const card = el("div");
-    card.append(el("small", null, label), el("strong", null, value));
-    container.append(card);
+    const item = el("span", "window-summary-item");
+    const metric = el("strong", null, value);
+    metric.id = id;
+    item.append(el("span", null, label),metric);
+    container.append(item);
   }
 }
 function setKPIs(values) {
@@ -265,7 +342,103 @@ function setKPIs(values) {
     .querySelectorAll("strong")
     .forEach((n, i) => (n.textContent = values[i] ?? "—"));
 }
+function updatePlanKPIs(data, vehicle="") {
+  if(!data || data.status!=="feasible")return;
+  const p=data.plan;
+  const routes=data.routes.filter(r=>!vehicle || r.vehicle===vehicle);
+  const assignedIds=new Set(routes.flatMap(r=>r.sequence.slice(1)));
+  const stops=data.stops.filter(s=>assignedIds.has(s.id));
+  const schedules=new Map((p.vehicle_routes||[]).map(r=>[r.vehicle_id,r]));
+  const selected=routes.map(r=>{
+    const v=schedules.get(r.vehicle);
+    return {drive:v?.drive_seconds ?? (!p.vehicle_routes ? p.drive_seconds ?? p.schedule?.drive_seconds : null),
+      schedule:v?.schedule || v?.diagnostic_schedule || (!p.vehicle_routes?p.schedule:null)};
+  });
+  const known=selected.length===routes.length && selected.every(r=>r.schedule && Number.isFinite(r.schedule.completion_seconds));
+  const drive=selected.every(r=>Number.isFinite(r.drive))?selected.reduce((sum,r)=>sum+r.drive,0):null;
+  const total=known?selected.reduce((sum,r)=>sum+r.schedule.completion_seconds,0):null;
+  const finish=known?Math.max(...selected.map(r=>r.schedule.completion_seconds)):null;
+  const service=stops.every(s=>Number.isFinite(s.service_seconds))?stops.reduce((sum,s)=>sum+s.service_seconds,0):null;
+  const parcels=stops.every(s=>Number.isFinite(s.packages))?stops.reduce((sum,s)=>sum+s.packages,0):null;
+  // A vehicle-filtered preview still starts/saves/exports the full plan.
+  // A count of one selected vehicle is tautological; parcels are useful.
+  // The fleet works in parallel. The sum of vehicle duty hours must not
+  // read as the wall-clock time until the last vehicle finishes.
+  const fleetOverview = !vehicle && routes.length > 1;
+  for (const [id, text, explanation] of [
+    ["metric-total", fleetOverview ? "Fleet workload" : "Route duration",
+      fleetOverview ? "Sum of vehicle duty time, including driving, service and waiting" :
+        "Duty time of this route, including driving, service and waiting."],
+    ["metric-drive", "Total drive", fleetOverview ? "Total driving time across vehicles." : "Driving time of this route."],
+    ["metric-service", "Total service", fleetOverview ? "Total service time across vehicles." : "Service time of this route."],
+    ["metric-finish", fleetOverview ? "Last vehicle finish" : "Expected finish",
+      fleetOverview ? "Clock time when the last vehicle finishes" : "Estimated finish time of this route."],
+  ]) {
+    const value=q(id), heading=value.previousElementSibling, card=value.closest("article");
+    if (heading.dataset.metricLabel!==text) {heading.dataset.metricLabel=text;heading.textContent=text;}
+    if (card.dataset.explanation!==explanation) {card.dataset.explanation=explanation;card.title=explanation;}
+  }
+  const sixth=q("metric-vehicles").previousElementSibling;
+  const label=vehicle?"Parcels":"Vehicles used";
+  const available=p.vehicle_count ?? data.dynamic_seed?.capacities_cm3?.length ?? data.routes.length;
+  if(sixth.dataset.metricLabel!==label){
+    sixth.dataset.metricLabel=label;
+    sixth.textContent=label;
+  }
+  const filteredFleet=Boolean(vehicle && data.routes.length>1);
+  const dispatchLabel=filteredFleet?"Start fleet dispatch":"Start dispatch";
+  if(q("dynamic-start").dataset.actionLabel!==dispatchLabel){
+    q("dynamic-start").dataset.actionLabel=dispatchLabel;
+    q("dynamic-start").textContent=dispatchLabel;
+  }
+  const saveLabel=filteredFleet?"Save full dispatch":"Save dispatch";
+  if(q("save-current").dataset.actionLabel!==saveLabel){
+    q("save-current").dataset.actionLabel=saveLabel;
+    q("save-current").textContent=saveLabel;
+  }
+  for(const [id,label] of [["download-csv",filteredFleet?"Export all CSV":"Export CSV"],["download",filteredFleet?"Export all JSON":"Export JSON"]]){
+    if(q(id).dataset.actionLabel!==label){
+      q(id).dataset.actionLabel=label;
+      q(id).textContent=label;
+    }
+  }
+  setKPIs([duration(total),duration(drive),duration(service),clockETA(finish,data.departure_time),num(stops.length),vehicle?num(parcels):num(routes.length)+" / "+num(available)]);
+  scheduleMetrics(selected.map(r=>r.schedule).filter(Boolean),{...data,routes,stops});
+}
+// Desktop results describe the whole fleet, not just the map. On phones
+// keep the original controls → map → metrics reading order.
+const compactWorkspace = window.matchMedia("(max-width: 760px)");
+function placeWorkspaceMetrics() {
+  const metrics = q("kpis"), planner = q("planner"), underMap = planner.querySelector(".under-map");
+  const target = compactWorkspace.matches ? underMap.parentElement : planner;
+  if(metrics.parentElement === target) return;
+  if(compactWorkspace.matches) underMap.before(metrics);
+  else planner.prepend(metrics);
+}
+placeWorkspaceMetrics();
+compactWorkspace.addEventListener("change",placeWorkspaceMetrics);
+
+function plannerStage(ready, dispatchable=false) {
+  const form=q("plan-form"), actions=q("plan-actions"), focused=actions.contains(document.activeElement)?document.activeElement:null;
+  if(ready && form.firstElementChild!==actions) form.prepend(actions);
+  else if(!ready && form.lastElementChild!==actions) form.append(actions);
+  focused?.focus({preventScroll:true});
+  q("page-title").textContent=ready?"Routes ready":"Plan deliveries";
+  q("planner-subtitle").textContent=catalog?.public_demo
+    ? "Public demo · fictional deliveries only."
+    : ready?(dispatchable?"Review the schedule or start dispatch.":"Review the saved route.")
+      :"Choose stops and prepare your fleet.";
+}
 function renderPlan(data, animate = false, preserveView = false, saveOffline = true) {
+  // A traffic refresh is not a new user input. Retain the operator's
+  // vehicle, text filter, map comparison and exact keyboard target.
+  const previousVehicle=preserveView?q("vehicle-filter").value:"";
+  const previousSearch=preserveView?q("stop-filter").value:"";
+  const active=preserveView?document.activeElement:null;
+  const focusedStop=active?.closest("#stops-table tr")?.dataset.stop;
+  const focusedVehicle=active?.closest("#vehicle-cards .vehicle-card")?.dataset.vehicle;
+  const scroll=q("manifest-panel").querySelector(".delivery-table-scroll");
+  const previousScroll=preserveView?scroll?.scrollTop:0;
   last = data;
   if (saveOffline && data.status === "feasible") {
     OfflineDispatch.storePlan(data, catalog).catch(() => {
@@ -285,19 +458,20 @@ function renderPlan(data, animate = false, preserveView = false, saveOffline = t
   q("reset-routes").hidden = false;
   SavedDispatches.setCurrent(data.status === "feasible" ? data : null);
   drafting = false;
-  showBaseline = false;
+  showBaseline = Boolean(preserveView && showBaseline && data.map?.baseline);
   q("baseline").disabled = !data.map?.baseline;
   q("baseline").hidden = !data.map?.baseline;
-  q("baseline").setAttribute("aria-pressed", "false");
+  q("baseline").setAttribute("aria-pressed", String(showBaseline));
   q("download").disabled = false;
   q("download-csv").disabled = data.status !== "feasible";
   DispatchMap.render(
     data,
-    false,
+    showBaseline,
     animate && data.status === "feasible",
     preserveView,
   );
   const feasible = data.status === "feasible";
+  if (!window.DynamicDispatch?.isActive()) plannerStage(feasible,Boolean(data.dynamic_seed));
   q("kpis").hidden = !feasible;
   if (!preserveView) requestAnimationFrame(() => DispatchMap.fit());
   q("manifest-panel").hidden = !feasible;
@@ -310,7 +484,7 @@ function renderPlan(data, animate = false, preserveView = false, saveOffline = t
   cards.replaceChildren();
   filter.replaceChildren(el("option", null, "All vehicles"));
   filter.options[0].value = "";
-  q("stop-filter").value = "";
+  q("stop-filter").value = previousSearch;
   manifestRows = [];
   q("operations-summary").replaceChildren();
   estimatedDutyHours = null;
@@ -360,6 +534,8 @@ function renderPlan(data, animate = false, preserveView = false, saveOffline = t
     filter.append(option);
     const card = el("button", "vehicle-card");
     card.type = "button";
+    card.dataset.vehicle = r.vehicle;
+    card.setAttribute("aria-pressed", "false");
     card.style.setProperty("--vehicle", r.color);
     card.append(
       el("strong", null, r.vehicle),
@@ -402,31 +578,19 @@ function renderPlan(data, animate = false, preserveView = false, saveOffline = t
       });
     }
   }
-  const scheduleKnown =
-    scheduled.length === routes.length &&
-    scheduled.every((sc) => Number.isFinite(sc.completion_seconds));
-  const complete = scheduleKnown
-    ? Math.max(...scheduled.map((sc) => sc.completion_seconds))
-    : null;
-  const totalDuration = scheduleKnown
-    ? scheduled.reduce((total, sc) => total + sc.completion_seconds, 0)
-    : null;
-  const deliveryStops = data.stops.filter((p) => !p.depot);
-  const totalService = deliveryStops.every((p) =>
-    Number.isFinite(p.service_seconds),
-  )
-    ? deliveryStops.reduce((total, p) => total + p.service_seconds, 0)
-    : null;
-  setKPIs([
-    duration(totalDuration),
-    duration(drive),
-    duration(totalService),
-    clockETA(complete, data.departure_time),
-    num(assigned),
-    num(routes.length),
-  ]);
-  scheduleMetrics(scheduled, data);
+  filter.value=routes.some(r=>r.vehicle===previousVehicle)?previousVehicle:"";
+  updatePlanKPIs(data,filter.value);
   renderManifest();
+  if(preserveView){
+    if(scroll)scroll.scrollTop=previousScroll;
+    if(focusedStop){
+      const row=[...q("stops-table").rows].find(r=>r.dataset.stop===focusedStop);
+      (row||q("stop-filter")).focus({preventScroll:true});
+    }else if(focusedVehicle){
+      const card=[...cards.querySelectorAll(".vehicle-card")].find(r=>r.dataset.vehicle===focusedVehicle);
+      (card||filter).focus({preventScroll:true});
+    }
+  }
 }
 function renderRouteInfo() {
   const r = catalog?.routes.find((x) => x.id === q("route").value);
@@ -436,8 +600,8 @@ function renderRouteInfo() {
 }
 function controls() {
   q("windows-hint").textContent = q("windows").checked
-    ? "On: start service in window; wait if early."
-    : "Off: arrival estimates only.";
+    ? "On: respect delivery windows."
+    : "Off: estimated arrivals only.";
   for (const button of document.querySelectorAll("[data-source]")) {
     button.setAttribute(
       "aria-pressed",
@@ -447,6 +611,7 @@ function controls() {
   const rawCount = Number(q("vehicles").value);
   q("fleet-minus").disabled = isSolving || rawCount <= 1;
   q("fleet-plus").disabled = isSolving || rawCount >= 6;
+  q("fleet-limit-hint").hidden = rawCount < 6;
   const manual = q("input-mode").value === "manual",
     custom = q("input-mode").value === "custom";
   q("catalog-fields").hidden = manual || custom;
@@ -475,6 +640,7 @@ function controls() {
 }
 function discardPlan() {
   window.DynamicDispatch?.setPlan(null);
+  if (!window.DynamicDispatch?.isActive()) plannerStage(false);
   if (last && !window.DynamicDispatch?.isActive()) OfflineDispatch.clearPlan().catch(() => {});
   requestGeneration++;
   last = null;
@@ -614,6 +780,7 @@ function updateDraft() {
     const td = el("td"),
       del = el("button", "secondary", "Remove");
     del.type = "button";
+    del.setAttribute("aria-label","Remove "+row.id);
     del.onclick = () => {
       draftStops = draftStops.filter((p) => p.id !== row.id);
       if (!drafting) beginDraft();
@@ -621,6 +788,11 @@ function updateDraft() {
     };
     td.append(del);
     tr.append(td);
+    decorateDeliveryRow(tr,[null,"Latitude","Longitude","Parcels","Total L","Largest L","Window opens","Window closes",null]);
+    for(const cell of [...tr.cells].slice(1,3)){
+      const coordinate=el("bdi",null,cell.textContent);
+      coordinate.dir="ltr";cell.replaceChildren(coordinate);
+    }
     q("draft-table").append(tr);
   }
   if (drafting) {
@@ -687,23 +859,28 @@ function manualCSV() {
   }
   return rows.join("\n");
 }
+function revealDraftMap() {
+  if (window.matchMedia("(max-width: 760px)").matches)
+    document.querySelector(".map-panel").scrollIntoView({behavior: scrollBehavior(), block: "start"});
+}
 q("place-depot").onclick = () => {
   if (!drafting) beginDraft();
   setDraftAction("depot");
   notice("Click the new depot location on the map.");
+  revealDraftMap();
 };
 q("place-stop").onclick = () => {
   if (!drafting) beginDraft();
   setDraftAction("stop");
   notice("Click delivery streets on the map.");
+  revealDraftMap();
 };
-q("edit-draft").onclick = beginDraft;
-q("clear-draft").onclick = () => {
-  if (
-    (draftDepot || draftStops.length) &&
-    !confirm(window.OptiI18n.t("Clear the current unsaved delivery draft?"))
-  )
-    return;
+q("edit-draft").onclick = () => { beginDraft(); revealDraftMap(); };
+q("clear-draft").onclick = async () => {
+  if ((draftDepot||draftStops.length)&&!await OptiConfirm.ask({
+    title:"Clear delivery draft?",message:"Clear the current unsaved delivery draft?",
+    accept:"Clear draft",danger:true
+  }))return;
   draftDepot = null;
   draftStops = [];
   draftCounter = 0;
@@ -722,6 +899,29 @@ function customInput() {
     departure_time: q("departure-time").value,
   };
 }
+// The filename is user data, not a localizable UI label.
+function csvFileStatus(name,label) {
+  const target=q("csv-info");
+  if(!name){target.textContent=label;return;}
+  const filename=el("span",null,name);
+  filename.dataset.noTranslate="";
+  filename.dir="auto";
+  target.replaceChildren(filename,document.createTextNode(" · "),el("span",null,label));
+}
+function beginCSVImport() {
+  const generation=++csvImportGeneration;
+  customCSV=null;
+  customFilename=null;
+  if(q("input-mode").value==="custom") {
+    discardPlan();
+    previewData=null;
+    DispatchMap.clear();
+    q("run").disabled=true;
+    q("map-stage").textContent="Loading points";
+    notice("Checking your delivery input…");
+  }
+  return generation;
+}
 async function refreshPreview() {
   if (!OfflineDispatch.online()) return;
   const mode = q("input-mode").value;
@@ -734,6 +934,7 @@ async function refreshPreview() {
   DispatchMap.clear();
   q("map-stage").textContent = "Loading points";
   q("run").disabled = true;
+  notice("Checking your delivery input…");
   try {
     let data;
     if (mode === "catalog" && q("route").value) {
@@ -748,6 +949,7 @@ async function refreshPreview() {
       });
     } else {
       q("map-stage").textContent = "Select deliveries";
+      if(mode==="custom" && customFilename)csvFileStatus(customFilename,"Enter delivery details");
       notice("Upload a CSV and enter the depot and departure time.");
       return;
     }
@@ -755,6 +957,7 @@ async function refreshPreview() {
     previewData = data;
     DispatchMap.render(data);
     const count = data.stops.filter((p) => !p.depot).length;
+    if(mode==="custom" && customFilename)csvFileStatus(customFilename,"CSV validated");
     q("map-stage").textContent = count + " stops selected";
     q("run").disabled = !catalog?.health.ready;
     notice(
@@ -766,6 +969,7 @@ async function refreshPreview() {
   } catch (err) {
     if (ticket === requestGeneration) {
       q("map-stage").textContent = "Review input";
+      if(mode==="custom" && customFilename)csvFileStatus(customFilename,"Review CSV and delivery details");
       notice(err.message, true);
     }
   }
@@ -858,40 +1062,58 @@ q("input-mode").onchange = () => {
   }
 };
 q("csv").onchange = async () => {
-  try {
-    const file = q("csv").files[0];
-    if (!file) {
-      customCSV = null;
-      refreshPreview();
-      return;
-    }
-    if (file.size > 100000) throw Error("CSV exceeds 100 KB.");
-    customCSV = await file.text();
-    q("csv-info").textContent = file.name + " · ready";
+  const file=q("csv").files[0], ticket=beginCSVImport();
+  if(!file) {
+    csvFileStatus(null,"Up to 100 stops");
     refreshPreview();
-  } catch (e) {
-    customCSV = null;
-    notice(e.message, true);
+    return;
+  }
+  customFilename=file.name;
+  csvFileStatus(customFilename,"Reading CSV…");
+  try {
+    if(file.size>100000)throw Error("CSV exceeds 100 KB.");
+    const source=await file.text();
+    if(ticket!==csvImportGeneration)return;
+    customCSV=source;
+    csvFileStatus(customFilename,"Checking CSV and delivery details…");
+    if(q("input-mode").value==="custom")refreshPreview();
+  } catch(e) {
+    if(ticket!==csvImportGeneration)return;
+    customCSV=null;
+    csvFileStatus(customFilename,"File not accepted");
+    if(q("input-mode").value==="custom"){
+      q("map-stage").textContent="Review input";
+      notice(e.message,true);
+    }
   }
 };
 q("sample").onclick = async () => {
+  const ticket=beginCSVImport();
+  q("csv").value="";
+  csvFileStatus(null,"Loading sample CSV…");
   try {
-    const r = await fetch("/api/v2/template");
-    if (!r.ok) throw Error("Sample unavailable.");
-    customCSV = await r.text();
-    q("depot-lat").value = r.headers.get("X-Depot-Lat");
-    q("depot-lng").value = r.headers.get("X-Depot-Lng");
-    q("departure-date").value = r.headers.get("X-Departure-Date");
-    q("departure-time").value = r.headers.get("X-Departure-Time");
-    q("csv-info").textContent =
-      "Synthetic sample loaded · edit or upload your own CSV";
-    const a = el("a", null, "Download sample");
-    a.href = "/api/v2/template";
-    a.download = "optimile_cairo_sample_stops.csv";
-    q("csv-info").append(el("br"), a);
-    refreshPreview();
-  } catch (e) {
-    notice(e.message, true);
+    const r=await fetch("/api/v2/template");
+    if(!r.ok)throw Error("Sample unavailable.");
+    const source=await r.text();
+    if(ticket!==csvImportGeneration)return;
+    customCSV=source;
+    q("depot-lat").value=r.headers.get("X-Depot-Lat");
+    q("depot-lng").value=r.headers.get("X-Depot-Lng");
+    q("departure-date").value=r.headers.get("X-Departure-Date");
+    q("departure-time").value=r.headers.get("X-Departure-Time");
+    q("csv-info").textContent="Synthetic sample loaded · edit or upload your own CSV";
+    const a=el("a",null,"Download sample");
+    a.href="/api/v2/template";
+    a.download="optimile_cairo_sample_stops.csv";
+    q("csv-info").append(el("br"),a);
+    if(q("input-mode").value==="custom")refreshPreview();
+  }catch(e){
+    if(ticket!==csvImportGeneration)return;
+    csvFileStatus(null,"Sample unavailable.");
+    if(q("input-mode").value==="custom"){
+      q("map-stage").textContent="Review input";
+      notice(e.message,true);
+    }
   }
 };
 function renderIndividual(count) {
@@ -962,11 +1184,15 @@ q("capacity").oninput = () => {
 };
 q("plan-form").onsubmit = async (e) => {
   e.preventDefault();
+  if(isSolving)return;
   if (!OfflineDispatch.online()) {
     notice("Connect to the internet to optimize a new route.", true);
     return;
   }
   const ticket = ++requestGeneration;
+  const previousPlan=last?.status==="feasible"?last:null, previousRequest=plannerRequest;
+  const priorActions=["save-current","download-csv","download"].map(id=>({id,disabled:q(id).disabled}));
+  priorActions.forEach(({id})=>q(id).disabled=true);
   isSolving = true;
   plannerRequest = null;
   plannerTrafficControls();
@@ -985,9 +1211,16 @@ q("plan-form").onsubmit = async (e) => {
   ];
   const enabledDraftFields = draftFields.filter((field) => !field.disabled);
   enabledDraftFields.forEach((field) => (field.disabled = true));
-  q("run").textContent = "Optimizing…";
-  notice("Optimizing your delivery routes…");
+  const spinner=el("span","action-spinner");
+  spinner.setAttribute("aria-hidden","true");
+  q("run").replaceChildren(document.createTextNode("Optimizing…"),spinner);
+  q("run").setAttribute("aria-busy","true");
+  notice(previousPlan?"Optimizing again. Previous route remains visible.":"Optimizing your delivery routes…");
   q("map-stage").textContent = "Optimizing…";
+  const slowNotice=setTimeout(()=>{
+    if(isSolving && ticket===requestGeneration)
+      notice("Still optimizing. Larger dispatches can take longer.");
+  },8000);
   try {
     const manual = q("input-mode").value === "manual",
       custom = q("input-mode").value === "custom";
@@ -1037,30 +1270,42 @@ q("plan-form").onsubmit = async (e) => {
         ? custom || manual
           ? "Dispatch plan generated."
           : "Dispatch plan generated."
-        : result.plan.reason || "No feasible plan found",
+        : plannerFailureText(result.plan.reason || "No feasible plan found"),
       result.status !== "feasible",
     );
+    if(result.status!=="feasible")revealPlannerError();
   } catch (e) {
     if (ticket === requestGeneration) {
-      notice(e.message, true);
-      q("map-stage").textContent = "Review input";
+      if(previousPlan && last===previousPlan){
+        plannerRequest=previousRequest;
+        priorActions.forEach(({id,disabled})=>q(id).disabled=disabled);
+        notice("Previous plan kept. "+e.message,true);
+        q("map-stage").textContent="Routes ready";
+      }else{
+        notice(e.message,true);
+        q("map-stage").textContent="Review input";
+      }
+      revealPlannerError();
     }
   } finally {
+    clearTimeout(slowNotice);
+    q("run").removeAttribute("aria-busy");
     isSolving = false;
     plannerTrafficControls();
     q("reset-routes").disabled = false;
-    q("dynamic-start").disabled = false;
+    q("dynamic-start").disabled = !OfflineDispatch.online();
     q("saved-link").disabled = false;
     disabledFields.forEach((field) => (field.disabled = false));
     enabledDraftFields.forEach((field) => (field.disabled = false));
     controls();
     q("run").disabled =
-      !catalog?.health.ready ||
+      !OfflineDispatch.online() || !catalog?.health.ready ||
       (q("input-mode").value === "manual" &&
-        (!draftDepot || !draftStops.length));
+        (!draftDepot || !draftStops.length)) ||
+      (q("input-mode").value==="custom" && (!customCSV || !previewData));
     q("run").replaceChildren(
       document.createTextNode("Optimize routes "),
-      el("span", null, "→"),
+      inlineArrow(),
     );
   }
 };
@@ -1085,22 +1330,15 @@ function plannerTrafficControls() {
     isSolving || !active || control?.quota_exhausted || seconds > 0;
   button.textContent =
     seconds > 0 && active ? "Refresh in " + seconds + "s" : "Refresh now";
-  let scope = "Central Cairo · Simulation estimates · Static roads";
+  let scope = "Cairo pilot · Travel estimates";
   if (!OfflineDispatch.online()) {
     q("map-data-scope").textContent = "Offline · saved travel estimates; live traffic paused.";
     return;
   }
   if (live) {
     scope =
-      (plannerRequest ? "TomTom snapshot" : "Previous TomTom snapshot") +
-      " · " +
-      last.traffic.usable_samples +
-      "/" +
-      last.traffic.attempted +
-      " probes · " +
-      last.traffic.matched_edges +
-      " matched directed edges · " +
-      new Date(last.traffic.sampled_at).toLocaleTimeString();
+      (plannerRequest ? "Sampled live traffic" : "Previous traffic estimate") +
+      " · " + new Date(last.traffic.sampled_at).toLocaleTimeString();
     if (active && control.auto_enabled)
       scope +=
         " · Next in " +
@@ -1216,8 +1454,11 @@ q("download").onclick = () => {
     last.route_id + "-dispatch-plan.json",
   );
 };
-q("manifest-link").onclick = () =>
-  q("manifest-panel").scrollIntoView({ behavior: "smooth" });
+q("manifest-link").onclick = () => {
+  const section = q("manifest-panel");
+  section.querySelector("h3").focus({preventScroll:true});
+  section.scrollIntoView({ behavior: scrollBehavior(), block:"start" });
+};
 const navButtons = [
   document.querySelector('nav button[data-page="planner"]'),
   q("saved-link"),
@@ -1238,8 +1479,14 @@ function showPage(page) {
   if (page === "planner") setTimeout(DispatchMap.resize, 50);
   window.dispatchEvent(new Event("optimile-page-change"));
 }
+q("skip-map").onclick=()=>{
+  const target=q("map-after");
+  target.focus({preventScroll:true});
+  target.scrollIntoView({behavior:scrollBehavior(),block:"nearest"});
+};
 const mapPanel = document.querySelector(".map-panel");
 let fauxFullscreen = false;
+const scopeMapFocus = createMapFocusScope(mapPanel, q("fullscreen"));
 function fullscreenState(active) {
   q("fullscreen").setAttribute("aria-pressed", String(active));
   q("fullscreen").setAttribute(
@@ -1264,16 +1511,19 @@ q("fullscreen").onclick = async () => {
     fauxFullscreen = false;
     mapPanel.classList.remove("expanded-map");
     document.body.classList.remove("map-expanded");
+    scopeMapFocus(false);
     fullscreenState(false);
     return;
   }
   try {
     if (!mapPanel.requestFullscreen) throw Error("Fullscreen API unavailable");
     await mapPanel.requestFullscreen();
+    if (document.fullscreenElement !== mapPanel) throw Error("Fullscreen not active");
   } catch {
     fauxFullscreen = true;
     mapPanel.classList.add("expanded-map");
     document.body.classList.add("map-expanded");
+    scopeMapFocus(true);
     fullscreenState(true);
   }
 };
@@ -1310,7 +1560,9 @@ function openSavedPlan(data, saveOffline = true) {
     q("route").value = data.route_id;
     renderRouteInfo();
   } else {
+    ++csvImportGeneration;
     customCSV = null;
+    customFilename = null;
     q("csv").value = "";
     q("csv-info").textContent =
       "Saved result restored. Upload a CSV or load sample to re-optimize.";
@@ -1328,10 +1580,11 @@ function openSavedPlan(data, saveOffline = true) {
     data.input_kind !== "simulation",
   );
   renderPlan(data, false, false, saveOffline);
-  notice(
-    "Saved dispatch restored · select a new input to calculate another plan",
-  );
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  notice(data.dynamic_seed
+    ? (OfflineDispatch.online() ? "Route restored. Ready to start dispatch."
+      : "Saved route opened from this device. Connect to start a dispatch.")
+    : "Saved plan for review. Optimize again to start a dispatch.");
+  window.scrollTo({ top: 0, behavior: scrollBehavior() });
 }
 SavedDispatches.init(openSavedPlan, notice);
 q("saved-link").onclick = () => showPage("saved");
@@ -1350,7 +1603,7 @@ function applyConnectivity() {
   else if (!isSolving)
     q("run").disabled = !catalog?.health.ready ||
       (q("input-mode").value === "manual" && (!draftDepot || !draftStops.length)) ||
-      (q("input-mode").value === "custom" && !customCSV);
+      (q("input-mode").value === "custom" && (!customCSV || !previewData));
   plannerTrafficControls();
 }
 let bootstrapBusy = false;
@@ -1368,7 +1621,7 @@ async function bootstrap() {
   }
   if (catalog) {
     if (catalog.public_demo)
-      q("planner-subtitle").textContent = "Public demo · use fictional stops only. Do not enter customer addresses.";
+      q("planner-subtitle").textContent = "Public demo · fictional deliveries only.";
     q("route").replaceChildren();
     for (const [index, route] of catalog.routes.entries()) {
       const option = el("option", null,
@@ -1386,7 +1639,7 @@ async function bootstrap() {
     if (saved?.plan) {
       openSavedPlan(saved.plan, false);
       if (saved.active) window.DynamicDispatch.restore(saved);
-      else notice("Saved route opened from this device. Connect to start a dispatch.");
+
     } else if (OfflineDispatch.online() && catalog) {
       await refreshPreview();
     }

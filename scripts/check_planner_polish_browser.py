@@ -2,6 +2,7 @@
 Uses the local fictional V2 bundle; no external map tile or traffic calls.
 """
 from __future__ import annotations
+from scripts.check_product_ui import settings_toggle
 
 import argparse
 import os
@@ -110,10 +111,10 @@ def check(chromium_path=None, port=8781, screenshot_dir=None):
                     page.set_viewport_size({"width":width,"height":height})
                     for language in ("en","ar"):
                         if page.locator("html").get_attribute("lang") != language:
-                            page.locator("#language").click()
+                            settings_toggle(page, "#language")
                         for theme in ("dark","light"):
                             if page.locator("html").get_attribute("data-theme") != theme:
-                                page.locator("#theme").click()
+                                settings_toggle(page, "#theme")
                             page.evaluate("window.scrollTo(0,0)")
                             page.wait_for_timeout(150)
                             assert page.locator("#windows").is_checked()
@@ -137,7 +138,7 @@ def check(chromium_path=None, port=8781, screenshot_dir=None):
                                 page.screenshot(path=str(folder/f"planner-{width}-{language}-{theme}.png"))
                 # Actual offline reload with the hard-window setting preserved
                 # and the original single-vehicle drive KPI still present.
-                page.locator("#language").click()  # back to English
+                settings_toggle(page, "#language")  # back to English
                 page.context.set_offline(True)
                 page.reload(wait_until="domcontentloaded")
                 page.wait_for_function("!!OfflineDispatch.get()?.plan && !document.querySelector('#kpis').hidden",timeout=60000)
@@ -146,11 +147,11 @@ def check(chromium_path=None, port=8781, screenshot_dir=None):
                 page.context.set_offline(False)
                 page.wait_for_function("!document.querySelector('#dynamic-start').disabled")
                 page.locator("#dynamic-start").click()
-                page.wait_for_function("!!OfflineDispatch.get()?.active && !document.querySelector('#dynamic-complete').disabled",timeout=120000)
+                page.wait_for_function("!!OfflineDispatch.get()?.active && !document.querySelector('#dynamic-vehicle').disabled",timeout=120000)
                 active=page.evaluate("OfflineDispatch.get().active")
                 assert active["enforce_windows"] is True
                 page.context.set_offline(True)
-                page.locator("#dynamic-complete").click()
+                page.evaluate("""async()=>{const v=OfflineDispatch.projected().fleet[0];const r=v.schedule[0];await OfflineDispatch.queueNext(v.vehicle,r.stop_id,r.order);}""")
                 page.wait_for_function("OfflineDispatch.get().queue.length===1")
                 page.context.set_offline(False)
                 page.wait_for_function("OfflineDispatch.get().queue.length===0",timeout=90000)

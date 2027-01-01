@@ -64,3 +64,35 @@ class FleetTests(unittest.TestCase):
             replace(s, volume_cm3=0.1) for s in route.stops
         ))
         self.assertEqual(automatic_capacity(fractional, 3), 2)
+
+    def test_pre_dispatch_compacts_only_equivalent_vehicle_slots(self):
+        from src.serving.v2_api import prefer_first_equivalent_vehicles
+
+        # 1 and 3 have different capacities from 2, 4 and 6. A large
+        # route must not move to an undersized earlier vehicle.
+        capacities = [10, 100, 10, 100, 20, 100]
+        routes = [
+            {"vehicle_id": f"Vehicle {i+1}", "capacity_cm3": cap,
+             "used": i in (2, 5), "sequence": ["D", str(i)] if i in (2, 5) else ["D"],
+             "schedule": {"stops": [str(i)]} if i in (2, 5) else None}
+            for i, cap in enumerate(capacities)
+        ]
+        original_used = [dict(x) for x in routes if x["used"]]
+        plan = {"status": "feasible", "vehicle_routes": routes,
+                "used_vehicle_count": 2, "total_drive_seconds": 42}
+        prefer_first_equivalent_vehicles(plan)
+        self.assertEqual([r["vehicle_id"] for r in routes if r["used"]],
+                         ["Vehicle 1", "Vehicle 2"])
+        self.assertEqual([r["capacity_cm3"] for r in routes], capacities)
+        for before, after in zip(original_used, [r for r in routes if r["used"]]):
+            self.assertEqual({k:v for k,v in before.items() if k != "vehicle_id"},
+                             {k:v for k,v in after.items() if k != "vehicle_id"})
+        self.assertEqual(plan["total_drive_seconds"], 42)
+        self.assertEqual(plan["used_vehicle_count"], 2)
+        # If the only suitably sized car is later, retain its actual identity.
+        routes[1]["capacity_cm3"] = 10
+        routes[1]["used"] = False
+        routes[5].update(used=True, sequence=["D", "big"])
+        routes[3]["capacity_cm3"] = 10
+        prefer_first_equivalent_vehicles(plan)
+        self.assertTrue(routes[5]["used"])

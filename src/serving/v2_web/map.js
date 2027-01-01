@@ -11,6 +11,7 @@ window.DispatchMap = (() => {
     baseRenderer,
     routeLayers,
     gpsLayer, gpsMarker, gpsCircle, gpsState = null,
+    fleetLayer, fleetPositions = [],
     routeLines = new Map(),
     baseline,
     markers,
@@ -36,7 +37,7 @@ window.DispatchMap = (() => {
     lastMapWidth = 0,
     lastMapHeight = 0,
     resizeTimer = null,
-    animationFrame = null;
+    animationFrame = null, visibleStopCount = 0;
   const q = (id) => document.getElementById(id);
   const node = (tag, cls, label) => {
     const n = document.createElement(tag);
@@ -78,6 +79,7 @@ window.DispatchMap = (() => {
     markers = L.featureGroup().addTo(map);
     draftLayer = L.featureGroup().addTo(map);
     gpsLayer = L.featureGroup().addTo(map);
+    fleetLayer = L.featureGroup().addTo(map);
     map.on("dragstart", () => window.dispatchEvent(new Event("optimile-gps-pan")));
     map.on("click", (e) => {
       if (pickCallback) {
@@ -121,6 +123,7 @@ window.DispatchMap = (() => {
       draw(true, true);
     };
     map.on("zoomend moveend", drawLabels);
+    map.on("zoomend", () => OptiBasemap.markerDensity(map,q("map-wrap"),visibleStopCount));
     fetch("/api/v2/basemap")
       .then((r) => {
         if (!r.ok) throw Error("Offline names unavailable");
@@ -196,90 +199,12 @@ window.DispatchMap = (() => {
   }
   function drawBase() {
     if (!baseMapData) return;
-    baseLayers.clearLayers();
-    const dark = document.documentElement.dataset.theme === "dark",
-      common = { renderer: baseRenderer, interactive: false };
-    for (const area of baseMapData.areas || [])
-      L.polygon(area.path, {
-        ...common,
-        stroke: false,
-        fillColor:
-          area.kind === "water"
-            ? dark
-              ? "#25485f"
-              : "#b3d9e9"
-            : dark
-              ? "#294842"
-              : "#cde6c9",
-        fillOpacity: 0.85,
-      }).addTo(baseLayers);
-    if (baseMapData.waterways?.length)
-      L.polyline(baseMapData.waterways, {
-        ...common,
-        color: dark ? "#40758d" : "#93cadd",
-        weight: 2.8,
-        opacity: 0.85,
-      }).addTo(baseLayers);
-    // Draw minor roads first, then major arteries, with a soft road casing.
-    const colors = dark
-      ? ["#baaa86", "#a39a82", "#858580", "#727272", "#555555", "#444444"]
-      : ["#e4b76c", "#e7ce94", "#e9dcb9", "#fafafa", "#fdfefe", "#f8fbfd"];
-    const outlines = dark
-      ? ["#383838", "#383838", "#383838", "#383838", "#343434", "#333333"]
-      : ["#c2b6a2", "#c7c1ae", "#c9c8bc", "#aabecb", "#bdcbd5", "#c8d5de"];
-    const weights = [4.2, 3.7, 3.1, 2.3, 1.45, 0.9];
-    for (let kind = 5; kind >= 0; kind--) {
-      const paths = baseMapData.roads[String(kind)] || [];
-      if (!paths.length) continue;
-      L.polyline(paths, {
-        ...common,
-        color: outlines[kind],
-        weight: weights[kind] + 0.8,
-        opacity: dark ? 0.9 : 0.68,
-        lineCap: "round",
-      }).addTo(baseLayers);
-      L.polyline(paths, {
-        ...common,
-        color: colors[kind],
-        weight: weights[kind],
-        opacity: 0.95,
-        lineCap: "round",
-      }).addTo(baseLayers);
-    }
+    OptiBasemap.drawGeometry(baseMapData, baseLayers, baseRenderer,
+      document.documentElement.dataset.theme === "dark");
     drawLabels();
   }
   function drawLabels() {
-    if (!map || !baseMapData || !map.hasLayer(baseLabels)) return;
-    baseLabels.clearLayers();
-    const zoom = map.getZoom(),
-      visible = map.getBounds().pad(0.02),
-      occupied = new Set(),
-      seen = new Set();
-    let count = 0;
-    for (const item of baseMapData.labels) {
-      if (zoom + 0.2 < item.zoom || !visible.contains(item.coordinates))
-        continue;
-      const pixel = map.latLngToContainerPoint(item.coordinates),
-        key = Math.floor(pixel.x / 145) + ":" + Math.floor(pixel.y / 36);
-      if (occupied.has(key) || seen.has(item.name)) continue;
-      occupied.add(key);
-      seen.add(item.name);
-      const tag = node("div", "local-map-label " + item.kind, item.name);
-      tag.dir = "auto";
-      const icon = L.divIcon({
-        html: tag,
-        className: "local-label-icon",
-        iconSize: [140, 30],
-        iconAnchor: [70, 15],
-      });
-      L.marker(item.coordinates, {
-        icon,
-        pane: "localLabels",
-        interactive: false,
-        keyboard: false,
-      }).addTo(baseLabels);
-      if (++count >= 85) break;
-    }
+    OptiBasemap.drawLabels(map, baseMapData, baseLabels);
   }
   function themeChanged() {
     if (baseMapData) drawBase();
@@ -299,12 +224,23 @@ window.DispatchMap = (() => {
       dockRect.bottom > mapRect.top
         ? Math.min(mapRect.height * 0.4, mapRect.bottom - dockRect.top + 12)
         : 0;
-    map.fitBounds(bounds || coverageBounds, {
+    OptiBasemap.fitIfChanged(map,bounds || coverageBounds, {
       paddingTopLeft: [30, 30],
       paddingBottomRight: [30, 30 + overlap],
       maxZoom: 16.5,
       animate: false,
     });
+  }
+  function openDeliveryInSchedule(id) {
+    const dynamic=Boolean(activeData?.dynamic);
+    map.closePopup();
+    const locate=()=>window.dispatchEvent(new CustomEvent("optimile-locate-delivery",{detail:{id,dynamic}}));
+    if(document.fullscreenElement===document.querySelector(".map-panel")){
+      document.exitFullscreen().then(locate,locate);
+    }else{
+      if(document.querySelector(".map-panel").classList.contains("expanded-map"))q("fullscreen").click();
+      locate();
+    }
   }
   function popup(p) {
     const detail = node("div", "map-detail");
@@ -326,8 +262,11 @@ window.DispatchMap = (() => {
         p.vehicle_origin ? p.vehicle : p.depot ? "Distribution depot" : p.id,
       ),
     );
-    if (!p.vehicle_origin && !p.depot)
-      detail.querySelector("strong").dataset.noTranslate = "";
+    if (!p.vehicle_origin && !p.depot) {
+      const id=detail.querySelector("strong");
+      id.dataset.noTranslate = "";
+      id.dir = "auto";
+    }
     if (!p.depot) {
       detail.append(
         node(
@@ -352,57 +291,27 @@ window.DispatchMap = (() => {
       const arrival = schedule?.stops?.find(
         (s) => s.stop_id === p.id,
       )?.arrival_seconds;
-      if (Number.isFinite(p.eta_seconds) && activeData?.departure_time) {
-        const total =
-          activeData.departure_time
-            .split(":")
-            .reduce((n, x, i) => n + Number(x) * (i === 0 ? 60 : 1), 0) +
-          Math.round(p.eta_seconds / 60);
-        detail.append(
-          node(
-            "p",
-            null,
-            "ETA " +
-              String(Math.floor(total / 60) % 24).padStart(2, "0") +
-              ":" +
-              String(total % 60).padStart(2, "0"),
-          ),
-        );
-      } else if (Number.isFinite(arrival) && activeData?.departure_time) {
-        const [h, m] = activeData.departure_time.split(":").map(Number);
-        const total = h * 60 + m + Math.round(arrival / 60);
-        detail.append(
-          node(
-            "p",
-            null,
-            "ETA " +
-              String(Math.floor(total / 60) % 24).padStart(2, "0") +
-              ":" +
-              String(total % 60).padStart(2, "0") +
-              (total >= 1440 ? " +" + Math.floor(total / 1440) + "d" : ""),
-          ),
-        );
+      const eta=Number.isFinite(p.eta_seconds)?p.eta_seconds:arrival;
+      if(Number.isFinite(eta) && activeData?.departure_time){
+        detail.append(node("p",null,"ETA "+clockETA(eta,activeData.departure_time)));
       }
-      if (p.has_time_window && activeData?.departure_time) {
-        const [h, m] = activeData.departure_time.split(":").map(Number);
-        const fmt = (offset) => {
-          const total = h * 60 + m + Math.round(offset * 60),
-            within = ((total % 1440) + 1440) % 1440;
-          return (
-            String(Math.floor(within / 60)).padStart(2, "0") +
-            ":" +
-            String(within % 60).padStart(2, "0") +
-            (total >= 1440 ? " +" + Math.floor(total / 1440) + "d" : "")
-          );
-        };
-        detail.append(
-          node("p", null, `Window ${fmt(p.tw_start_h)}–${fmt(p.tw_end_h)}`),
-        );
+      if(p.has_time_window && activeData?.departure_time){
+        const fmt=offset=>clockETA(offset*3600,activeData.departure_time);
+        detail.append(node("p",null,`Window ${fmt(p.tw_start_h)}–${fmt(p.tw_end_h)}`));
+      }
+      if (p.vehicle && (activeData?.dynamic || activeData?.status==="feasible")) {
+        const action=node("button","map-delivery-link","View delivery");
+        action.type="button";
+        action.addEventListener("click",()=>openDeliveryInSchedule(p.id));
+        detail.append(action);
       }
     }
     return detail;
   }
+  const markerCache=new WeakMap();
   function marker(p) {
+    const cached=markerCache.get(p);
+    if(cached)return cached;
     const icon = document.createElement("div");
     icon.className = p.vehicle_origin
       ? "map-pin vehicle-origin-pin"
@@ -449,7 +358,20 @@ window.DispatchMap = (() => {
       keyboard: true,
       zIndexOffset: p.vehicle_origin ? 800 : p.depot ? 500 : 0,
     });
-    m.bindPopup(popup(p), { maxWidth: 220, closeButton: true });
+    m.on("add",()=>{
+      const element=m.getElement();
+      if(!element)return;
+      if(!p.vehicle_origin && !p.depot)element.setAttribute("data-no-translate","");
+      // Include the visible short marker identifier in the accessible name
+      // (speech controls can use V1, D or the delivery's visible number).
+      const shortLabel = p.order && !p.completed && !p.depot && !p.vehicle_origin
+        ? `#${p.order}` : icon.textContent;
+      element.setAttribute("aria-label",shortLabel
+        ? shortLabel + " · " + m.options.title : m.options.title);
+    });
+    // Build popup content only when a delivery is inspected, not for each
+    // of up to 100 markers on every vehicle filter change.
+    m.bindPopup(()=>popup(p), { maxWidth: 220, closeButton: true });
     m.on("click", () => {
       if (!pickCallback) return;
       const callback = pickCallback;
@@ -460,6 +382,143 @@ window.DispatchMap = (() => {
     });
     m._optimileStop = p.id;
     m._optimileVehicle = p.vehicle || "";
+    markerCache.set(p,m);
+    return m;
+  }
+  // Stops, vehicle checkpoints and the depot can share one exact coordinate.
+  // One explicit location badge keeps every identity accessible without
+  // jittering positions or letting the last painted marker hide the rest.
+  function coLocatedGroups(points) {
+    const byPosition = new Map();
+    for (const p of points) {
+      const key = p.lat + "|" + p.lng;
+      if (!byPosition.has(key)) byPosition.set(key, []);
+      byPosition.get(key).push(p);
+    }
+    return [...byPosition.values()].filter(group => group.length > 1);
+  }
+  function revealSharedDelivery(marker) {
+    const list=marker.getPopup()?.getElement()?.querySelector(".shared-delivery-list");
+    const selected=list?.querySelector(".is-highlighted");
+    if (selected) {
+      const item=selected.getBoundingClientRect(), viewport=list.getBoundingClientRect();
+      if(item.top < viewport.top) list.scrollTop += item.top-viewport.top;
+      else if(item.bottom > viewport.bottom) list.scrollTop += item.bottom-viewport.bottom;
+    }
+  }
+  function locationGroupMarker(group) {
+    const depot = group.find(p => p.depot && !p.vehicle_origin);
+    const vehicles = group.filter(p => p.vehicle_origin);
+    const deliveries = group.filter(p => !p.depot && !p.vehicle_origin);
+    const first = group[0];
+    const vehicleCode = vehicles.length === 1 ? "V" + vehicles[0].vehicle.split(" ").at(-1) : vehicles.length + "V";
+    const badge = [depot ? "D" : "", vehicles.length ? vehicleCode : "",
+      deliveries.length ? deliveries.length + "S" : ""].filter(Boolean).join(" · ");
+    const sharedCheckpoint = vehicles.length > 1 || Boolean(depot && vehicles.length);
+    const classes = ["map-pin", "grouped-location-pin", vehicles.length ? "vehicle-origin-pin" : "",
+      sharedCheckpoint ? "shared-checkpoint-pin" : "", deliveries.length ? "shared-delivery-pin" : ""];
+    const icon = node("div", classes.filter(Boolean).join(" "));
+    icon.style.setProperty("--pin", "#f4f6f8");
+    icon.append(node("span", "checkpoint-caption", badge));
+    const dots = node("span", "checkpoint-dots");
+    dots.setAttribute("aria-hidden", "true");
+    const colors = new Set([...vehicles,...deliveries].map(colorFor));
+    for (const color of colors) {
+      const dot = node("i");
+      dot.style.backgroundColor = color;
+      dots.append(dot);
+    }
+    icon.append(dots);
+    if (vehicles.length) icon.dataset.checkpointCount = String(vehicles.length);
+    icon.dataset.atDepot = String(Boolean(depot));
+    if (deliveries.length) icon.dataset.deliveryCount = String(deliveries.length);
+    const title = [depot ? "Distribution depot" : "",
+      vehicles.length > 1 ? "Shared vehicle checkpoints" : vehicles.length ? "Vehicle checkpoint" : "",
+      vehicles.map(v => v.vehicle).join(" · "),
+      deliveries.length ? deliveries.length + (deliveries.length === 1 ? " delivery stop" : " delivery stops") : ""].filter(Boolean).join(" · ");
+    const width = Math.max(42, badge.length * 6 + 17, colors.size * 7 + 12, depot ? 62 : 0);
+    const m = L.marker([first.lat, first.lng], {
+      icon: L.divIcon({ html: icon, className: "route-marker checkpoint-group-marker",
+        iconSize: [width, 34], iconAnchor: [width / 2, 17] }),
+      title, keyboard: true, zIndexOffset: vehicles.length ? 850 : 650,
+    });
+    m.on("add", () => m.getElement()?.setAttribute("aria-label", badge + " · " + title));
+    m.bindPopup(() => {
+      const detail = node("div", "map-detail checkpoint-detail");
+      detail.append(node("small", null, depot ? "ORIGIN" : vehicles.length ? "VEHICLE CHECKPOINT" : "DELIVERY STOP"),
+        node("strong", null, depot ? "Distribution depot" : deliveries.length ? "Shared location" : "Shared vehicle checkpoints"));
+      if (vehicles.length) {
+        if (depot || deliveries.length) detail.append(node("p", null, vehicles.length > 1
+          ? "Vehicles at this checkpoint" : "Vehicle at this checkpoint"));
+        const list = node("div", "checkpoint-vehicles");
+        for (const v of vehicles) {
+          const dot = node("i");
+          dot.style.backgroundColor = colorFor(v);
+          dot.setAttribute("aria-hidden", "true");
+          const item = node("button", "checkpoint-vehicle");
+          item.type = "button";
+          item.append(dot, node("span", null, v.vehicle));
+          item.disabled = selectedVehicle === v.vehicle;
+          item.addEventListener("click", () => {
+            const select = q("dynamic-vehicle");
+            if (![...select.options].some(option => option.value === v.vehicle)) return;
+            map.closePopup();
+            select.value = v.vehicle;
+            select.dispatchEvent(new Event("change"));
+            q("fit").focus({preventScroll:true});
+          });
+          list.append(item);
+        }
+        detail.append(list);
+      }
+      if (deliveries.length) {
+        detail.append(node("p", null, "Deliveries at this location"));
+        const list = node("div", "shared-delivery-list");
+        for (const p of deliveries) {
+          const actionable = p.vehicle && (activeData?.dynamic || activeData?.status === "feasible");
+          const item = node(actionable ? "button" : "div", "shared-delivery-row");
+          item.dataset.stop = p.id;
+          item.classList.toggle("is-highlighted",m._optimileFocus === p.id);
+          const dot = node("i");
+          dot.setAttribute("aria-hidden", "true");
+          dot.style.backgroundColor = p.completed ? "#646464" : colorFor(p);
+          const main = node("span", "shared-delivery-label");
+          const raw = node("span", "shared-delivery-id", p.id);
+          raw.dataset.noTranslate = "";
+          raw.dir = "auto";
+          const info = node("small", null, [p.order ? "#" + p.order : "", p.vehicle || "Unassigned",
+            p.completed ? "Completed" : ""].filter(Boolean).join(" · "));
+          main.append(raw,info);
+          item.append(dot,main);
+          if (actionable) {
+            item.type = "button";
+            const arrow=inlineArrow(true);
+            arrow.classList.add("shared-delivery-arrow");
+            item.append(arrow);
+            item.addEventListener("click",()=>openDeliveryInSchedule(p.id));
+          }
+          list.append(item);
+        }
+        detail.append(list);
+      }
+      return detail;
+    }, {maxWidth:240,closeButton:true});
+    m.on("popupopen",()=>revealSharedDelivery(m));
+    m.on("click", () => {
+      if (!pickCallback) {
+        m._optimileFocus = null;
+        for(const row of m.getPopup()?.getElement()?.querySelectorAll(".is-highlighted")||[])
+          row.classList.remove("is-highlighted");
+        return;
+      }
+      const callback = pickCallback;
+      pickCallback = null;
+      q("map-wrap").classList.remove("is-editing");
+      m.closePopup();
+      callback(first.lat, first.lng);
+    });
+    m._optimileStop = depot?.id || first.id;
+    m._optimileStops = group.map(p=>p.id);
     return m;
   }
   function cancelAnimation() {
@@ -561,13 +620,23 @@ window.DispatchMap = (() => {
         !selectedVehicle ||
         p.vehicle === selectedVehicle,
     );
+    visibleStopCount = visible.filter(p=>!p.depot && !p.vehicle_origin).length;
+    OptiBasemap.markerDensity(map,q("map-wrap"),visibleStopCount);
+    const allShared = coLocatedGroups(visible);
+    // During route replay, first reveal each stop normally. When all reveal
+    // steps finish, reconcile the exact co-locations once.
+    const shared = allShared.filter(group=>!group.some(p=>pendingIds.has(p.id)));
+    const deferredShared = shared.length !== allShared.length;
+    const grouped = new Set(shared.flat());
     for (const point of visible) {
+      if (grouped.has(point)) continue;
       const pending = !point.depot && pendingIds.has(point.id);
       const pin = marker(
         pending ? { ...point, order: null, vehicle: null, color: null } : point,
       ).addTo(markers);
       if (pending) pendingMarkers.set(point.id, { point, pin });
     }
+    for (const group of shared) locationGroupMarker(group).addTo(markers);
     const reveal = (stopId) => {
       const entry = pendingMarkers.get(stopId);
       if (!entry) return;
@@ -675,6 +744,7 @@ window.DispatchMap = (() => {
           animationFrame = requestAnimationFrame(tick);
         else {
           animationFrame = null;
+          if (deferredShared && activeData === data) { draw(false); return; }
           q("map-wrap").dataset.routeState = "complete";
           q("replay-routes").hidden = !canReplay;
         }
@@ -701,30 +771,32 @@ window.DispatchMap = (() => {
     if (compare && data.map?.baseline)
       leg.append(node("span", null, "╌ Driver baseline"));
     if (!data.routes.length) leg.append(node("span", null, "● Delivery stop"));
+    if (allShared.some(group=>group.some(p=>!p.depot && !p.vehicle_origin)))
+      leg.append(node("span",null,"S Shared stops"));
     if (data.dynamic) {
       leg.append(node("span", null, "V Vehicle checkpoint"));
       if (data.completed?.length) leg.append(node("span", null, "✓ Completed"));
     }
+    // In dispatch, a single selector controls the vehicle view. The map
+    // legend remains a passive color key in the fleet overview only.
     for (const r of data.routes) {
-      const b = node("button", "legend-item"),
+      if(data.dynamic && selectedVehicle) continue;
+      const item = node(data.dynamic ? "span" : "button", "legend-item"),
         dot = node("i");
       dot.style.background = r.color;
-      b.append(dot, document.createTextNode(r.vehicle));
-      b.type = "button";
-      b.setAttribute("aria-pressed", String(selectedVehicle === r.vehicle));
-      b.onclick = () => {
-        const value = selectedVehicle === r.vehicle ? "" : r.vehicle;
-        selectVehicle(value);
-        if (!data.dynamic) {
+      item.append(dot, document.createTextNode(r.vehicle));
+      if (!data.dynamic) {
+        item.type = "button";
+        item.setAttribute("aria-pressed", String(selectedVehicle === r.vehicle));
+        item.onclick = () => {
+          const value = selectedVehicle === r.vehicle ? "" : r.vehicle;
           q("vehicle-filter").value = value;
           q("vehicle-filter").dispatchEvent(new Event("change"));
-        } else if (value && q("dynamic-vehicle").value !== value) {
-          q("dynamic-vehicle").value = value;
-          q("dynamic-vehicle").dispatchEvent(new Event("change"));
-        }
-      };
-      leg.append(b);
+        };
+      }
+      leg.append(item);
     }
+    drawFleetPositions();
     applyGPS(false);
   }
   function bringMapIntoView() {
@@ -777,7 +849,14 @@ window.DispatchMap = (() => {
       }).addTo(trafficLayer);
     }
     compare = baselineEnabled;
-    if (!data.dynamic || !data.fleet?.some(v => v.vehicle === selectedVehicle)) selectedVehicle = "";
+    if(data.dynamic) {
+      const chosen=q("dynamic-vehicle").value;
+      selectedVehicle=data.fleet?.some(v=>v.vehicle===chosen)?chosen:"";
+    } else {
+      const chosen=preserveView?q("vehicle-filter").value:"";
+      selectedVehicle=data.routes?.some(r=>r.vehicle===chosen)?chosen:"";
+    }
+    q("map-wrap").dataset.vehicleFilter=selectedVehicle;
     roads.clearLayers();
     if (data.map?.roads?.length)
       L.polyline(
@@ -797,6 +876,8 @@ window.DispatchMap = (() => {
     cancelAnimation();
     activeData = null;
     setGPS(null);
+    fleetPositions=[];
+    fleetLayer.clearLayers();
     routeLines.clear();
     draftMode = false;
     selectedVehicle = "";
@@ -885,6 +966,8 @@ window.DispatchMap = (() => {
   function renderDraft(depot, stops) {
     if (!draftMode) return;
     draftLayer.clearLayers();
+    visibleStopCount = stops.length;
+    OptiBasemap.markerDensity(map,q("map-wrap"),visibleStopCount);
     for (const [p, label, isDepot] of [
       ...(depot ? [[depot, "D", true]] : []),
       ...stops.map((p) => [p, "", false]),
@@ -935,22 +1018,38 @@ window.DispatchMap = (() => {
   }
   function selectVehicle(name) {
     selectedVehicle = name;
+    q("map-wrap").dataset.vehicleFilter=selectedVehicle;
     draw();
     fit();
   }
   function focusStop(id) {
     if (!activeData) return;
-    let m = markers.getLayers().find((x) => x._optimileStop === id);
+    const matching = x => x._optimileStop === id || x._optimileStops?.includes(id);
+    let m = markers.getLayers().find(matching);
     if (!m) {
-      selectedVehicle = "";
-      draw();
-      m = markers.getLayers().find((x) => x._optimileStop === id);
+      if(activeData.dynamic) {
+        const target=activeData.stops.find(p=>p.id===id);
+        q("dynamic-vehicle").value=target?.vehicle||"";
+        q("dynamic-vehicle").dispatchEvent(new Event("change"));
+      } else {
+        selectedVehicle="";
+        draw();
+      }
+      m = markers.getLayers().find(matching);
     }
     if (m) {
       map.setView(m.getLatLng(), Math.max(15.5, map.getZoom()), {
         animate: false,
       });
+      if (m._optimileStops) {
+        m._optimileFocus = id;
+        const detail=m.getPopup()?.getElement();
+        if (detail) for(const row of detail.querySelectorAll(".shared-delivery-row"))
+          row.classList.toggle("is-highlighted",row.dataset.stop===id);
+      }
       m.openPopup();
+      if (m._optimileStops) revealSharedDelivery(m);
+      bringMapIntoView();
     }
   }
   function applyGPS(follow) {
@@ -978,7 +1077,7 @@ window.DispatchMap = (() => {
         fillColor:"#38aef5",fillOpacity:.14,interactive:false}).addTo(gpsLayer);
       const icon = node("div","gps-position-dot");
       gpsMarker = L.marker(p,{icon:L.divIcon({html:icon,className:"gps-position-marker",
-        iconSize:[24,24],iconAnchor:[12,12]}),interactive:false,zIndexOffset:2000}).addTo(gpsLayer);
+        iconSize:[24,24],iconAnchor:[12,12]}),interactive:false,keyboard:false,zIndexOffset:2000}).addTo(gpsLayer);
     }
     gpsMarker.setLatLng(p);
     gpsMarker.getElement()?.classList.toggle("gps-stale",gpsState.stale);
@@ -992,6 +1091,23 @@ window.DispatchMap = (() => {
     if (!state && !gpsState && !gpsMarker) return;
     gpsState = state;
     applyGPS(true);
+  }
+  function setFleetPositions(vehicles) {
+    fleetPositions=vehicles || [];
+    drawFleetPositions();
+  }
+  function drawFleetPositions() {
+    if (!map || !fleetLayer) return;
+    fleetLayer.clearLayers();
+    for(const v of fleetPositions) {
+      if(selectedVehicle && v.vehicle!==selectedVehicle) continue;
+      const p=v.position;
+      if(!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lng))continue;
+      const simulated=p.source==="simulation";
+      const label=node("span","fleet-live-marker"+(simulated?" simulated":""),v.vehicle+" · "+(simulated?"Demo":"GPS"));
+      L.marker([p.lat,p.lng],{icon:L.divIcon({className:"",html:label,iconSize:[96,23],iconAnchor:[48,11]}),
+        interactive:false,keyboard:false,zIndexOffset:1100}).addTo(fleetLayer);
+    }
   }
   function resize() {
     if (map && q("map").offsetWidth)
@@ -1019,6 +1135,7 @@ window.DispatchMap = (() => {
     endDraft,
     projectPoint,
     setGPS,
+    setFleetPositions,
     pickLocation(callback) {
       setup();
       pickCallback = callback;

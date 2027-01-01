@@ -3,6 +3,7 @@ and ordered recovery of completed stops. Requires Playwright and the V2 bundle.
 All map tile requests and live provider calls are disabled.
 """
 from __future__ import annotations
+from scripts.check_product_ui import settings_toggle
 
 import argparse
 import json
@@ -75,11 +76,14 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 assert page.evaluate("async()=>Boolean(await caches.match('/') && await caches.match('/api/v2/basemap'))")
                 assert page.locator("#saved-count").is_visible()
                 assert page.locator("#offline-retry").is_hidden()
-                assert page.locator("#install-app").is_visible()
+                page.locator("#help-link").click()
+                assert page.locator("#help-install").is_visible()
+                page.locator("#help-install").click()
                 page.locator("#install-app").click()
                 assert "Add to Home Screen" in page.locator("#install-dialog").inner_text()
                 page.locator("#install-close").click()
-                assert page.locator("#install-app").is_visible()
+                assert page.locator("#help-install").is_visible()
+                page.locator("[data-page=planner]").click()
                 page.wait_for_function("!document.querySelector('#run').disabled")
                 page.locator("#route").select_option("EGSIM_00137")
                 page.locator("#vehicles").fill("2")
@@ -96,7 +100,8 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 context.set_offline(False)
                 page.wait_for_function("!document.querySelector('#dynamic-start').disabled", timeout=60000)
                 page.locator("#dynamic-start").click()
-                page.wait_for_function("!!OfflineDispatch.get()?.active && !document.querySelector('#dynamic-complete').disabled", timeout=120000)
+                page.wait_for_function("!!OfflineDispatch.get()?.active && !document.querySelector('#dynamic-vehicle').disabled", timeout=120000)
+                page.locator("#dynamic-vehicle").select_option("Vehicle 1")
                 initial = page.evaluate("OfflineDispatch.get().active")
                 assert initial["checkpoint_persistent"] and initial["checkpoint"]
                 assert initial["metrics"]["pending"] == 25
@@ -106,15 +111,20 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 page.wait_for_function("document.querySelector('#offline-status').dataset.connection==='offline'")
                 assert page.locator("#street-map").is_disabled()
                 assert page.locator("#dynamic-orders").evaluate("e=>e.inert")
-                assert page.locator("#dynamic-traffic").evaluate("e=>e.inert")
+                assert not page.locator("#dynamic-traffic").evaluate("e=>e.inert")
+                page.locator("#dynamic-traffic > summary").click()
+                assert page.locator("#dynamic-auto").is_disabled()
+                assert "paused" in page.locator("#dynamic-live-info").inner_text()
+                # Compatibility: simulate pre-upgrade queued completions. New UI confirmations are driver-only.
+                assert page.locator("#dynamic-complete").count()==0
                 for count, vehicle in enumerate(("Vehicle 1", "Vehicle 2"), 1):
                     page.locator("#dynamic-vehicle").select_option(vehicle)
-                    page.locator("#dynamic-complete").click()
+                    page.evaluate("""async()=>{const data=OfflineDispatch.projected();const v=data.fleet.find(x=>x.vehicle===document.querySelector('#dynamic-vehicle').value);const r=v.schedule[0];await OfflineDispatch.queueNext(v.vehicle,r.stop_id,r.order);}""")
                     page.wait_for_function("n=>OfflineDispatch.get().queue.length===n", arg=count)
                 local = page.evaluate("OfflineDispatch.projected()")
                 assert local["metrics"]["pending"] == 23
                 assert [r["order"] for r in local["history"]] == [1, 1]
-                page.locator("#language").click()
+                settings_toggle(page, "#language")
                 page.wait_for_function("document.documentElement.dir==='rtl'")
                 assert page.locator("#language").inner_text() == "English"
                 assert page.locator("#saved-count").is_visible()
@@ -125,7 +135,7 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 assert page.locator("#offline-retry").is_visible() and page.locator("#offline-retry").is_disabled()
                 assert page.evaluate("OfflineDispatch.projected().completed") == local["completed"]
                 page.locator("#dynamic-vehicle").select_option("Vehicle 1")
-                page.locator("#dynamic-complete").click()
+                page.evaluate("""async()=>{const data=OfflineDispatch.projected();const v=data.fleet.find(x=>x.vehicle===document.querySelector('#dynamic-vehicle').value);const r=v.schedule[0];await OfflineDispatch.queueNext(v.vehicle,r.stop_id,r.order);}""")
                 page.wait_for_function("OfflineDispatch.get().queue.length===3")
                 local = page.evaluate("OfflineDispatch.projected()")
                 assert local["history"][-1]["order"] == 2
@@ -156,7 +166,7 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 # then reconnect. No later stop may be completed accidentally.
                 context.set_offline(True)
                 page.locator("#dynamic-vehicle").select_option("Vehicle 1")
-                page.locator("#dynamic-complete").click()
+                page.evaluate("""async()=>{const data=OfflineDispatch.projected();const v=data.fleet.find(x=>x.vehicle===document.querySelector('#dynamic-vehicle').value);const r=v.schedule[0];await OfflineDispatch.queueNext(v.vehicle,r.stop_id,r.order);}""")
                 page.wait_for_function("OfflineDispatch.get().queue.length===1")
                 queued = page.evaluate("OfflineDispatch.get().queue[0]")
                 applied = post(endpoint + "/event", {"kind": "complete", "vehicle": queued["vehicle"],
@@ -167,7 +177,7 @@ def check(chromium_path=None, port=8779, screenshot_dir=None):
                 assert current["revision"] == applied["revision"] == synced["revision"] + 1
                 assert current["completed"] == applied["completed"]
                 assert page.evaluate("async path=>!(await caches.match(path))", address + endpoint)
-                page.locator("#language").click()
+                settings_toggle(page, "#language")
                 assert page.locator("html").get_attribute("dir") == "ltr"
                 assert page.locator("#language").inner_text() == "العربية"
                 assert page.locator("#page-title").inner_text() == "Manage dispatch"

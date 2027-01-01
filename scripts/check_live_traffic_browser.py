@@ -1,5 +1,6 @@
 """Mocked-provider browser check for live mode. Never uses a real API key."""
 from __future__ import annotations
+from scripts.check_product_ui import settings_toggle
 import argparse
 import os
 from pathlib import Path
@@ -80,7 +81,7 @@ def check(chromium_path=None, port=8777, screenshot_dir=None):
                 assert plan["traffic"]["matched_edges"]>0 and calls()==1
                 page.wait_for_function("document.getElementById('map-wrap').dataset.routeState==='complete'",timeout=90000)
                 assert page.locator("#planner-traffic-refresh").is_disabled()
-                assert "TomTom snapshot" in page.locator("#map-data-scope").inner_text()
+                assert "Sampled live traffic" in page.locator("#map-data-scope").inner_text()
                 # Repeated Optimize inside the ten-minute cache window must
                 # not contact the provider again.
                 with page.expect_response(lambda r:r.url.endswith("/api/v2/plan") and r.request.method=="POST",timeout=90000) as received:
@@ -121,7 +122,7 @@ def check(chromium_path=None, port=8777, screenshot_dir=None):
                     folder=Path(screenshot_dir);folder.mkdir(parents=True,exist_ok=True)
                     page.evaluate("window.scrollTo(0,0)")
                     page.screenshot(path=str(folder/"live-dark.png"))
-                    page.locator("#theme").click();page.screenshot(path=str(folder/"live-light.png"))
+                    settings_toggle(page, "#theme");page.screenshot(path=str(folder/"live-light.png"))
                 advance(601)
                 page.wait_for_function("document.getElementById('dynamic-event-log').textContent.includes('Automatic traffic update received')",timeout=90000)
                 assert calls()==4

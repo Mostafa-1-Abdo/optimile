@@ -201,16 +201,21 @@ window.OfflineDispatch = (() => {
     const count = record?.queue.length || 0, active = Boolean(record?.active);
     const state = !online() ? "offline" : syncBlocked ? "blocked" : count ? "pending" : "online";
     banner.dataset.connection = state;
+    // Normal connectivity is not a persistent banner. Show only actionable
+    // connection/sync states; readiness is always available in Help.
+    banner.hidden = state === "online" && !updateAvailable;
     const label = state === "offline" ? "Offline · saved route only. No new optimization or live traffic."
       : state === "blocked" ? "Synchronization needs attention. Local progress is preserved."
       : state === "pending" ? "Connecting · saved deliveries are waiting to synchronize."
-      : shellReady ? "Online · offline map ready on this device."
-      : shellUnavailable ? "Online · offline map unavailable on this device."
-      : "Online · preparing offline map…";
+      : shellReady ? "Offline map ready"
+      : shellUnavailable ? "Offline map unavailable"
+      : "Preparing offline map…";
     q("offline-message").textContent = updateAvailable && state === "online"
       ? "New app version ready. Reopen the app when convenient." : label;
     q("offline-count").textContent = count ? count + " unsynced completions" : "";
-    q("offline-export").hidden = !active;
+    q("offline-export").hidden = !active || (state === "online" && !updateAvailable);
+    if(q("offline-export").hidden) {q("offline-export-error").hidden=true;q("offline-export-error").textContent="";}
+    q("offline-readiness").textContent = shellReady ? "Offline map ready" : shellUnavailable ? "Offline map unavailable" : "Preparing offline map…";
     q("offline-retry").hidden = online() && !syncBlocked && !count;
     q("offline-retry").disabled = !navigator.onLine;
     q("street-map").disabled = !online();
@@ -257,7 +262,7 @@ window.OfflineDispatch = (() => {
   }
   function showInstallGuide() {
     const dialog = q("install-dialog");
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {dialog.showModal();q("install-close").focus({preventScroll:true});}
   }
   installVisibility();
   standalone.addEventListener?.("change", installVisibility);
@@ -290,20 +295,32 @@ window.OfflineDispatch = (() => {
     }
   };
   q("install-close").onclick = () => q("install-dialog").close();
+  q("install-dialog").addEventListener("keydown",event=>{
+    if(event.key==="Tab"){event.preventDefault();q("install-close").focus();}
+  });
   q("offline-export").onclick = async () => {
+    const notice=q("offline-export-error");
+    notice.hidden=true;notice.textContent="";
+    let url;
     try {
       const r = await load(), data = projected(r);
-      if (!data) return;
+      if (!data) {
+        notice.hidden=false;notice.textContent="No offline progress is available to export.";
+        return;
+      }
       // The recovery credential is for this browser only, never export it.
       delete data.checkpoint;
       delete data.session_id;
       const payload = { scope: "Browser-local simulation progress; not proof of delivery",
         saved_at: r.saved_at, unsynced_completions: r.queue, dispatch: data };
-      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], {type: "application/json"}));
+      url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], {type: "application/json"}));
       const a = document.createElement("a");
       a.href = url; a.download = "optimile-offline-progress.json"; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (e) { window.alert(window.OptiI18n?.t(e.message) ?? e.message); }
+    } catch {
+      notice.hidden=false;notice.textContent="Could not export offline progress. Try again before clearing browser storage.";
+    } finally {
+      if(url) setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
   };
   window.addEventListener("offline", () => setReachable(false));
   window.addEventListener("online", () => { setReachable(true); prepareShell(); });

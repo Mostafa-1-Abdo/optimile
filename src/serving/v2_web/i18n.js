@@ -3,6 +3,173 @@
 (() => {
   "use strict";
   const entries = `
+Settings|الإعدادات
+Close|إغلاق
+Your workspace, your preferences.|مساحة عملك، بتفضيلاتك.
+Language|اللغة
+Choose the display language.|اختر لغة العرض.
+Choose light or dark mode.|اختر الوضع الفاتح أو الداكن.
+Light|فاتح
+Dark|داكن
+Desktop layout|تخطيط سطح المكتب
+Choose which side leads the workspace.|اختر ترتيب مساحة العمل.
+Map first|الخريطة أولاً
+Controls first|التحكم أولاً
+Install OptiMile|تثبيت OptiMile
+Keep the workspace accessible on this device.|احتفظ بمساحة العمل على هذا الجهاز.
+
+Route map|خريطة المسار
+View delivery|عرض التوصيلة
+Completed stops|النقاط المكتملة
+No pending deliveries|لا توجد توصيلات متبقية
+Last checkpoint|آخر نقطة مسجلة
+Clock time when the last selected vehicle finishes|الوقت المتوقع لانتهاء آخر مركبة محددة
+Last estimated delivery checkpoint; not a measured arrival.|توقيت آخر نقطة توصيل تقديري وليس توقيت وصول فعلي.
+Cancel this delivery? Its parcel stays aboard.|هل تلغي هذه التوصيلة؟ سيظل طردها داخل المركبة.
+Available vehicles|المركبات المتاحة
+Vehicles used|المركبات المستخدمة
+Pilot limit: 6 vehicles.|الحد التجريبي: 6 مركبات.
+Start fleet dispatch|بدء توزيع الأسطول
+Save full dispatch|حفظ التوزيع الكامل
+Export all CSV|تصدير الكل CSV
+Export all JSON|تصدير الكل JSON
+Deliveries|التوصيلات
+Fleet status|حالة الأسطول
+Dispatch|التوزيع
+All statuses|كل الحالات
+No matching deliveries.|لا توجد توصيلات مطابقة.
+Share location|مشاركة الموقع
+Location privacy|خصوصية الموقع
+GPS replanning is available only in local or private dispatches.|إعادة التخطيط باستخدام GPS متاحة فقط في جلسات محلية أو خاصة.
+Dispatch changed. Refresh before replanning.|تم تحديث التوزيع. حدّث الحالة قبل إعادة التخطيط.
+Wait before replanning again.|انتظر قبل إعادة التخطيط مرة أخرى.
+Ask dispatch to refresh traffic before replanning this vehicle.|اطلب من مسؤول التوزيع تحديث المرور قبل إعادة تخطيط هذه المركبة.
+Send your current location to replan this vehicle?|هل ترسل موقعك الحالي لإعادة تخطيط هذه المركبة؟
+GPS navigation stays on this device. Public demos do not accept real GPS replanning or sharing. In a private or local dispatch, GPS replanning sends one fresh fix only when requested or explicitly enabled. Online map tiles reveal the viewport to OpenStreetMap; choose Offline to avoid tile requests. Stop safely before interacting.|يبقى التنقل باستخدام GPS على هذا الجهاز. لا تقبل العروض العامة إعادة تخطيط أو مشاركة GPS الحقيقية. في جلسة خاصة أو محلية، ترسل إعادة التخطيط موقعًا حديثًا فقط عند طلبها أو تمكينها صراحةً. ترسل خريطة الإنترنت المنطقة المعروضة إلى OpenStreetMap؛ اختر دون اتصال لتجنب طلب البلاطات. توقف بأمان قبل التفاعل.
+Location sharing is optional. Your dispatcher sees only the latest shared position. No position history is stored. Public demos share fictional positions only.|مشاركة الموقع اختيارية. يرى مسؤول التوزيع أحدث موقع مشترك فقط. لا يتم حفظ سجل المواقع. تشارك العروض العامة مواقع افتراضية فقط.
+Open the private driver link, press Start GPS and grant permission. The driver map follows the phone and trims the active road leg as you move. Confirm each delivery manually. In a private or local session, explicitly request replanning from GPS when needed. This sends one fresh location to the server. Use GPS safely; public demos do not accept real GPS replanning or sharing.|افتح رابط السائق الخاص واضغط تشغيل GPS وامنح الإذن. تتبع الخريطة هاتفك وتختصر المسار الحالي أثناء الحركة. أكّد كل توصيل يدويًا. في جلسة خاصة أو محلية اطلب إعادة التخطيط من GPS عند الحاجة. يرسل ذلك موقعًا حديثًا واحدًا إلى الخادم. استخدم GPS بأمان؛ العروض العامة لا تقبل إعادة تخطيط أو مشاركة GPS الحقيقية.
+Select a vehicle to manage its deliveries.|اختر مركبة لإدارة توصيلاتها.
+Saved dispatch opened offline. Delivery updates need a connection.|تم فتح التوزيع المحفوظ دون اتصال. تحديثات التوصيل تتطلب اتصالًا.
+Select a vehicle to manage its deliveries or use GPS.|اختر مركبة لإدارة توصيلاتها أو استخدام GPS.
+Driver link ready.|رابط السائق جاهز.
+Dispatch active|التوزيع نشط
+Driver links & tracking|روابط السائقين والتتبع
+Fleet & deliveries|الأسطول والتوصيلات
+Free capacity|السعة المتاحة
+Share a private route link with each driver.|شارك رابط المسار الخاص مع كل سائق.
+Location sharing|مشاركة الموقع
+Share your position with your dispatcher.|شارك موقعك مع مسؤول التوزيع.
+Start demo tracking|بدء التتبع التجريبي
+Upcoming stops|نقاط التوصيل القادمة
+Driver help|مساعدة السائق
+Follow the assigned delivery order. Confirm each stop after delivery. Position sharing is optional. Stop safely before interacting with the screen.|اتبع ترتيب التوصيل المحدد. أكّد كل نقطة بعد التوصيل. مشاركة الموقع اختيارية. توقف بأمان قبل استخدام الشاشة.
+Cairo pilot · Travel estimates|نطاق القاهرة التجريبي · أزمنة تقديرية
+Sampled live traffic|حركة المرور المباشرة (عينات)
+Previous traffic estimate|تقدير المرور السابق
+Original delivery plan restored.|تمت استعادة خطة التوصيل الأصلية.
+Off: estimated arrivals only.|إيقاف: مواعيد وصول تقديرية فقط.
+On: respect delivery windows.|تشغيل: الالتزام بمواعيد التوصيل.
+Leave blank for automatic capacity.|اتركه فارغًا للسعة التلقائية.
+Public demo · fictional deliveries only.|عرض عام تجريبي · توصيلات افتراضية فقط.
+GPS off|GPS متوقف
+After starting dispatch, open Driver links & tracking. Create and privately send one link per vehicle. Drivers see only their own route, confirm stops and choose whether to share a location. Demo locations are fictional. Real GPS sharing requires a private deployment and driver consent. Links can be revoked or renewed.|بعد بدء التوزيع افتح روابط السائقين والتتبع. أنشئ رابطًا خاصًا لكل مركبة وأرسله للسائق. يرى كل سائق مساره فقط ويؤكد النقاط ويختار مشاركة موقعه. المواقع التجريبية افتراضية. تتطلب مشاركة GPS الحقيقية نشرًا خاصًا وموافقة السائق. يمكن إلغاء الروابط أو تجديدها.
+Demo dispatch|توزيع تجريبي
+Manage deliveries and track your fleet.|أدر عمليات التوصيل وتابع أسطولك.
+Saved for offline use.|تم الحفظ للاستخدام دون اتصال.
+Starting dispatch…|بدء التوزيع…
+Offline map ready|خريطة دون اتصال جاهزة
+Offline map unavailable|خريطة دون اتصال غير متاحة
+Preparing offline map…|جارٍ تجهيز الخريطة دون اتصال…
+GPS & privacy|GPS والخصوصية
+Online map unavailable · showing Cairo map.|الخريطة عبر الإنترنت غير متاحة · عرض خريطة القاهرة.
+Share your latest position with your dispatcher. Stop sharing at any time.|شارك أحدث موقع لك مع مسؤول التوزيع. يمكنك إيقاف المشاركة في أي وقت.
+The public demo uses fictional positions only. GPS requires a secure connection and a private deployment with sharing enabled. No position history is stored. Street map tiles reveal the map viewport to OpenStreetMap; choose Offline to avoid tile requests. Stop safely before interacting.|يستخدم العرض العام مواقع افتراضية فقط. يتطلب GPS اتصالًا آمنًا ونشرًا خاصًا يتيح المشاركة. لا يُحفظ سجل المواقع. ترسل خريطة الشوارع المنطقة المعروضة إلى OpenStreetMap؛ اختر دون اتصال لتجنب طلب البلاطات. توقف في مكان آمن قبل استخدام الشاشة.
+Private vehicle link · reopen the invitation after a reload.|رابط خاص بالمركبة · افتح الدعوة مرة أخرى بعد إعادة التحميل.
+Driver Mode & Fleet Tracking|وضع السائق وتتبع الأسطول
+Driver Mode|وضع السائق
+Your delivery route|مسار توصيلك
+Open a driver invitation from your dispatcher.|افتح دعوة السائق من مسؤول التوزيع.
+Open a valid driver link.|افتح رابط سائق صالحًا.
+Create a private driver link for each vehicle. Shared positions disappear automatically when tracking stops.|أنشئ رابطًا خاصًا لكل مركبة. تختفي المواقع المشتركة تلقائيًا عند إيقاف التتبع.
+Assigned driver links|روابط السائقين المخصصة
+Private driver link|رابط السائق الخاص
+Create driver link|إنشاء رابط السائق
+Rotate driver link|تجديد رابط السائق
+Replace link|استبدال الرابط
+Replacing link…|جارٍ استبدال الرابط…
+Show link|إظهار الرابط
+Replace the link and disconnect the previous invitation.|استبدل الرابط وأوقف الدعوة السابقة.
+Create a private driver link|إنشاء رابط خاص للسائق
+Replace this driver link? The previous link will stop working.|هل تريد استبدال رابط السائق؟ سيتوقف الرابط السابق عن العمل.
+Hide and show links in this tab without disconnecting a driver. If you reload, use the original shared link or replace it.|أخفِ الروابط وأظهرها في علامة التبويب نفسها دون قطع اتصال السائق. عند إعادة التحميل استخدم الرابط الأصلي أو استبدله.
+Creating link…|جارٍ إنشاء الرابط…
+Renewing link…|جارٍ تجديد الرابط…
+Revoking link…|جارٍ إلغاء الرابط…
+Revoke link|إلغاء الرابط
+No driver link|لا يوجد رابط للسائق
+Driver connected|السائق متصل
+Waiting for driver|في انتظار السائق
+Copy link|نسخ الرابط
+Copied|تم النسخ
+Hide link|إخفاء الرابط
+Open to manage driver links.|افتح لإدارة روابط السائقين.
+Driver link ready. Share it privately with the assigned driver.|رابط السائق جاهز. شاركه على نحو خاص مع السائق المخصص.
+Driver link copied.|تم نسخ رابط السائق.
+Copy the selected private driver link.|انسخ رابط السائق الخاص المحدد.
+Rotate this driver link? The previous link will stop working.|تجديد رابط السائق؟ سيتوقف الرابط السابق عن العمل.
+Revoke this driver link and clear its shared position?|إلغاء رابط السائق وحذف موقعه المشترك؟
+Driver link revoked.|تم إلغاء رابط السائق.
+GPS sharing available with driver consent.|مشاركة الموقع متاحة بموافقة السائق.
+Fictional tracking only in this demo.|التتبع في هذا العرض بالبيانات الافتراضية فقط.
+Appearance|المظهر
+Complete next delivery|إكمال التوصيل التالي
+Remaining route|المسار المتبقي
+Your assigned delivery route|مسار التوصيل المخصص لك
+Offline Cairo map geometry · no external map tile requests.|خريطة القاهرة المحلية · دون طلب خرائط خارجية.
+Share vehicle position|مشاركة موقع المركبة
+Your dispatcher can see your latest shared position only while you choose to share. Turning it off removes the position. No position history is stored.|يمكن لمسؤول التوزيع رؤية آخر موقع تشاركه فقط أثناء تفعيل المشاركة. يؤدي إيقافها إلى إزالة الموقع، ولا يُحتفظ بسجل المواقع.
+Not sharing|المشاركة متوقفة
+Sharing fictional demo position|مشاركة موقع افتراضي للتجربة
+Sharing GPS position|مشاركة موقع GPS
+Waiting for an accurate GPS fix|في انتظار إشارة GPS دقيقة
+Start simulated tracking|بدء تتبع افتراضي
+Start GPS sharing|بدء مشاركة GPS
+Stop sharing|إيقاف المشاركة
+The public demo uses fictional positions only. GPS requires a secure connection and a private deployment with sharing enabled. Do not use while driving; stop safely before interacting.|العرض العام يستخدم مواقع افتراضية فقط. يحتاج GPS إلى اتصال آمن ونشر خاص مع تفعيل المشاركة. لا تستخدمه أثناء القيادة؛ توقف بأمان أولًا.
+Delivery sequence|ترتيب عمليات التوصيل
+Pilot · online session · link is private to this vehicle. Reopen the original invitation if this page reloads.|نسخة تجريبية · جلسة عبر الإنترنت · الرابط خاص بالمركبة. أعد فتح الدعوة الأصلية عند إعادة تحميل الصفحة.
+All deliveries complete|تم إكمال جميع عمليات التوصيل
+Connected to dispatch.|متصل بجلسة التوزيع.
+Driver request failed.|تعذر تنفيذ طلب السائق.
+Offline · live sync paused.|غير متصل · المزامنة المباشرة متوقفة.
+GPS requires a secure connection.|يتطلب GPS اتصالًا آمنًا.
+GPS permission denied or location unavailable.|رُفض إذن GPS أو الموقع غير متاح.
+Confirm completion of the current next delivery?|هل تؤكد إكمال التوصيل التالي؟
+Confirm delivery|تأكيد التسليم
+Delivery ID|معرّف التوصيلة
+Route changed. Check the updated next delivery.|تم تغيير المسار. راجع التوصيلة التالية المحدّثة.
+Vehicle is not part of this dispatch.|المركبة غير موجودة في جلسة التوزيع.
+Driver link expired or was revoked. Ask dispatch for a new link.|انتهت صلاحية رابط السائق أو أُلغي. اطلب رابطًا جديدًا.
+Driver link unavailable|رابط السائق غير متاح
+Connection unavailable|الاتصال غير متاح
+Connecting to dispatch|جارٍ الاتصال بالتوصيل
+Opening your assigned delivery route…|جارٍ فتح مسار التوصيل المخصص لك…
+Retry connection|إعادة الاتصال
+Could not connect to dispatch. Try again when you are online.|تعذر الاتصال بالتوصيل. أعد المحاولة عند الاتصال بالإنترنت.
+Connect to the internet to open this driver link.|اتصل بالإنترنت لفتح رابط السائق.
+Open your driver link|افتح رابط السائق
+Open the private invitation from your dispatcher.|افتح الدعوة الخاصة التي أرسلها مسؤول التوصيل.
+Wait before sending another position.|انتظر قبل إرسال موقع آخر.
+Real-location sharing is disabled. Use the fictional demo instead.|مشاركة الموقع الحقيقي غير متاحة. استخدم التجربة الافتراضية.
+Start sharing GPS explicitly on the driver device.|فعّل مشاركة GPS صراحة من جهاز السائق.
+GPS position must be inside the supported Cairo area.|يجب أن يكون موقع GPS داخل نطاق القاهرة المدعوم.
+Start the fictional tracking simulation first.|ابدأ محاكاة التتبع الافتراضي أولًا.
+No remaining route.|لا يوجد مسار متبقٍ.
+Dispatch changed. Refresh the next stop before completing it.|تم تغيير التوزيع. حدّث نقطة التوصيل التالية قبل إكمالها.
+Only your own current next stop can be completed.|يمكنك إكمال نقطة التوصيل التالية الخاصة بك فقط.
+This vehicle has no remaining deliveries.|لا توجد عمليات توصيل متبقية لهذه المركبة.
+All deliveries have been completed.|اكتملت جميع عمليات التوصيل.
+GPS|GPS
 OptiMile | Dispatch Intelligence|OptiMile — إدارة التوصيل
 OptiMile home|الصفحة الرئيسية لـ OptiMile
 Main navigation|القائمة الرئيسية
@@ -85,6 +252,9 @@ Simulation · Static road estimates|محاكاة · تقديرات طرق ثاب
 Vehicle|المركبة
 Complete next stop|إكمال النقطة التالية
 Manage orders|إدارة الطلبات
+Add or cancel deliveries|إضافة أو إلغاء التوصيلات
+Choose a vehicle above to add or cancel its deliveries.|اختر مركبة من القائمة أعلاه لإضافة توصيلاتها أو إلغائها.
+Select a vehicle to inspect its route.|اختر مركبة لعرض مسارها.
 Pick delivery location|تحديد موقع التوصيل
 Click a street on the map to place a new delivery.|اضغط على شارع بالخريطة لإضافة نقطة توصيل جديدة.
 Parcels|الطرود
@@ -97,11 +267,21 @@ Service after|بدء التسليم بعد
 Service before|بدء التسليم قبل
 Optional service-start window on the departure date.|نافذة زمنية اختيارية لبدء التسليم في تاريخ الانطلاق.
 New parcels must be available on the selected vehicle.|يجب أن تكون الطرود الجديدة موجودة في المركبة المختارة.
+This vehicle has no free capacity for another delivery.|لا توجد سعة متاحة لإضافة توصيلة أخرى إلى هذه المركبة.
+Delivery volume exceeds this vehicle's free capacity.|حجم التوصيلة يتجاوز السعة المتاحة لهذه المركبة.
+Largest parcel cannot exceed total delivery volume.|لا يمكن أن يتجاوز حجم أكبر طرد الحجم الإجمالي للتوصيلة.
 Add delivery|إضافة طلب توصيل
 Cancel delivery|إلغاء طلب توصيل
 Map number · delivery ID. Select to locate it on the map.|رقم الخريطة · معرّف التوصيل. اختره لتحديد موقعه على الخريطة.
 Cancelled parcels still occupy vehicle capacity in this pilot.|تظل الطرود الملغاة تشغل جزءًا من سعة المركبة في هذه النسخة التجريبية.
 Traffic conditions|حالة المرور
+Static estimates|تقديرات ثابتة
+Paused|متوقف مؤقتًا
+Test congestion|ازدحام افتراضي
+Awaiting traffic update|بانتظار تحديث المرور
+Change congestion area|تغيير منطقة الازدحام
+Snapshot expired — switch to static estimates before replanning.|انتهت صلاحية لقطة البيانات · انتقل إلى التقديرات الثابتة قبل إعادة التخطيط.
+Automatic traffic updates paused.|توقفت تحديثات المرور التلقائية مؤقتًا.
 Live traffic|حركة المرور المباشرة
 Auto-refresh every 10 minutes while this dispatch is open|تحديث تلقائي كل 10 دقائق أثناء فتح عملية التوصيل
 Live source not configured.|لم يُضبط مصدر بيانات المرور المباشرة.
@@ -121,8 +301,10 @@ Map style|نوع الخريطة
 Street|الشوارع
 Offline|دون إنترنت
 Online|متصل بالإنترنت
-Fit route|إظهار المسار بالكامل
+Fit route|ملاءمة المسار بالكامل
 Fit|ملاءمة
+Skip map markers|تجاوز علامات الخريطة
+Map legend and controls|مفتاح الخريطة وأدواتها
 Full screen|ملء الشاشة
 Expand map|تكبير الخريطة
 Exit full screen|الخروج من ملء الشاشة
@@ -138,6 +320,25 @@ Select your deliveries|اختر نقاط التوصيل
 Dispatch results|نتائج التخطيط
 Sum of vehicle duty time, including driving, service and waiting|مجموع أوقات عمل المركبات، بما في ذلك القيادة والتسليم والانتظار
 Total duration|إجمالي المدة
+Fleet workload|إجمالي عمل الأسطول
+Route duration|مدة المسار
+Fleet work left|عمل الأسطول المتبقي
+Total drive left|إجمالي القيادة المتبقية
+Total service left|إجمالي التسليم المتبقي
+Last vehicle finish|انتهاء آخر مركبة
+Duty time of this route, including driving, service and waiting.|مدة عمل هذا المسار، بما يشمل القيادة والتسليم والانتظار.
+Total driving time across vehicles.|مجموع أزمنة القيادة للمركبات.
+Driving time of this route.|وقت القيادة لهذا المسار.
+Total service time across vehicles.|مجموع أزمنة التسليم للمركبات.
+Service time of this route.|وقت التسليم لهذا المسار.
+Estimated finish time of this route.|وقت الانتهاء التقديري لهذا المسار.
+Remaining duty time of this vehicle, including driving, service and waiting.|وقت العمل المتبقي لهذه المركبة، بما يشمل القيادة والتسليم والانتظار.
+Sum of remaining vehicle duty time, including driving, service and waiting.|مجموع أوقات العمل المتبقية للمركبات، بما يشمل القيادة والتسليم والانتظار.
+Remaining driving time of this vehicle.|وقت القيادة المتبقي لهذه المركبة.
+Total remaining driving time across vehicles.|مجموع أوقات القيادة المتبقية للمركبات.
+Remaining service time of this vehicle.|وقت التسليم المتبقي لهذه المركبة.
+Total remaining service time across vehicles.|مجموع أوقات التسليم المتبقية للمركبات.
+Estimated finish time of this vehicle.|وقت الانتهاء التقديري لهذه المركبة.
 Total drive|إجمالي القيادة
 Total service|إجمالي التسليم
 Clock time when the last vehicle finishes|الوقت الذي تنتهي فيه آخر مركبة
@@ -172,7 +373,10 @@ Save dispatch|حفظ خطة التوصيل
 Export CSV|تصدير CSV
 Export JSON|تصدير JSON
 Select and optimize a route to inspect stop order and estimated duration.|اختر مسارًا وحسّنه لعرض ترتيب النقاط والمدة المقدّرة.
-Schedule breakdown|تفصيل الجدول الزمني
+Delivery windows|مواعيد التوصيل
+Window estimates (not enforced)|تقديرات المواعيد (غير إلزامية)
+Waiting time|وقت الانتظار
+Late stops (est.)|الطلبات المتأخرة (تقدير)
 Compare the optimized route against the simulated reference driver|قارن المسار المحسّن بمسار السائق المرجعي الافتراضي
 Compare simulated driver|مقارنة بالسائق الافتراضي
 Estimate operating time cost|تقدير تكلفة وقت التشغيل
@@ -187,8 +391,39 @@ Search stop ID|البحث بمعرّف نقطة التوصيل
 Packages|الطرود
 Saved dispatches|خطط التوصيل المحفوظة
 Save a completed plan to reopen it in this browser. Nothing is uploaded.|احفظ الخطة المكتملة لإعادة فتحها في هذا المتصفح. لا يتم رفع أي بيانات.
+Saved plans stay in this browser for review and export. Optimize again to start a new dispatch.|تبقى الخطط المحفوظة في هذا المتصفح للمراجعة والتصدير. أعد تحسين المسارات لبدء توصيل جديد.
+Save the estimated route, stops and timetable for review and export. Optimize again before starting a new dispatch. Only save records on a device you trust.|احفظ المسار التقديري والنقاط والجدول للمراجعة والتصدير. أعد تحسين المسارات قبل بدء توصيل جديد. احفظ السجلات على جهاز تثق به فقط.
 No saved dispatches yet.|لا توجد خطط توصيل محفوظة بعد.
+Optimize a route and save it for later review.|حسّن المسار واحفظه لمراجعته لاحقًا.
 Workspace guide|دليل الاستخدام
+Plan routes, manage deliveries and connect your drivers.|خطط المسارات وأدر التوصيلات وتواصل مع السائقين.
+Choose your deliveries|اختر نقاط التوصيل
+Select a demo dispatch, import a delivery CSV, or place stops on the map in the supported Cairo area.|اختر خطة تجريبية أو استورد ملف CSV أو أضف نقاطًا على الخريطة داخل منطقة القاهرة المدعومة.
+Plan the dispatch|خطط للتوصيل
+Choose vehicles, capacity and delivery windows. Optimize to estimate arrival times.|حدد المركبات وسعتها ونوافذ التوصيل الزمنية. حسّن المسارات لتقدير أوقات الوصول.
+Review and dispatch|راجع وابدأ التوصيل
+Inspect the stops, filter by vehicle, then start dispatch or export the plan.|استعرض نقاط التوصيل وصفّها حسب المركبة ثم ابدأ التوصيل أو صدّر الخطة.
+Create one private link per assigned vehicle after starting dispatch.|أنشئ رابطًا خاصًا لكل مركبة مخصصة بعد بدء التوصيل.
+Drivers see only their route, confirm stops and choose whether to share a location.|يرى السائقون مسارهم فقط ويؤكدون نقاط التوصيل ويختارون مشاركة موقعهم.
+Renew or revoke a driver link at any time.|يمكنك تجديد رابط السائق أو إلغاؤه في أي وقت.
+Open the driver link, select Start GPS and grant permission.|افتح رابط السائق واختر تشغيل GPS وامنح الإذن.
+Follow the estimated route and confirm deliveries manually. Stop safely before interacting.|اتبع المسار التقديري وأكّد التوصيلات يدويًا. توقّف بأمان قبل التفاعل.
+Navigation is foreground-only and does not provide turn-by-turn directions.|تعمل الملاحة أثناء ظهور التطبيق ولا تقدم تعليمات الملاحة عند كل منعطف.
+Before going offline|قبل قطع الاتصال
+Open the app online, wait for the offline map to be ready, then optimize and start your dispatch.|افتح التطبيق أثناء الاتصال وانتظر تجهيز الخريطة دون إنترنت، ثم حسّن المسارات وابدأ التوصيل.
+While offline|دون اتصال
+View saved routes and dispatch progress. Order changes, delivery confirmations, optimization and live traffic require a connection.|استعرض المسارات المحفوظة وتقدّم التوصيل. تتطلب تغييرات الطلبات وتأكيد التوصيلات والتحسين وحركة المرور المباشرة اتصالًا بالإنترنت.
+Recover saved progress|استعادة التقدّم المحفوظ
+Existing queued updates synchronize on reconnect. If recovery fails, export your saved progress before returning to the planner. Browser storage can be cleared.|تتم مزامنة التحديثات الموجودة في قائمة الانتظار عند إعادة الاتصال. إذا تعذرت الاستعادة، صدّر التقدّم المحفوظ قبل العودة للتخطيط. قد تُحذف بيانات المتصفح المحلية.
+About this pilot|حول هذه النسخة التجريبية
+Simulated data|بيانات افتراضية
+Use fictional deliveries in the public demo. Estimates are not validated delivery performance.|استخدم توصيلات افتراضية في العرض العام. التقديرات ليست قياسًا مثبتًا لأداء التوصيل الفعلي.
+Coverage and traffic|التغطية وحركة المرور
+Routing is supported in the outlined central Cairo area. The online street map shows road names, not live congestion. The offline map uses bundled Cairo streets without viewport requests. Optional sampled live traffic requires configuration and internet and has partial coverage.|يدعم التخطيط منطقة وسط القاهرة المحددة على الخريطة. تعرض الخريطة المتصلة أسماء الطرق لا الازدحام المباشر. تستخدم الخريطة دون اتصال شوارع القاهرة المضمّنة دون إرسال طلبات للمنطقة المعروضة. تتطلب عينات المرور المباشرة الاختيارية الإعداد والاتصال بالإنترنت وتغطي جزءًا من المنطقة.
+Data and location privacy|خصوصية البيانات والموقع
+CSV inputs go to the selected planning server. Saved plans and offline progress stay on this device; use a trusted device. Public demo tracking is fictional. Private deployments may enable explicit, foreground GPS sharing or replanning with driver consent; a replan sends a fresh fix. Otherwise GPS fixes stay on the device. No position history is stored.|تُرسل مدخلات CSV إلى خادم التخطيط المحدد. تبقى الخطط المحفوظة والتقدّم دون اتصال على هذا الجهاز، فاستخدم جهازًا موثوقًا. التتبع في العرض العام افتراضي. قد تسمح النسخ الخاصة بمشاركة GPS أو إعادة التخطيط أثناء ظهور التطبيق وبموافقة السائق؛ ترسل إعادة التخطيط موقعًا حديثًا. بخلاف ذلك تبقى إحداثيات GPS على الجهاز. لا يُخزّن سجل للمواقع.
+Reset and restart|إعادة ضبط وبدء التوصيل
+Reset routes retains selected delivery points and fleet settings. Start dispatch creates a checkpoint-based simulation; drivers confirm deliveries while dispatchers manage orders and monitor the fleet.|تحافظ إعادة ضبط المسارات على نقاط التوصيل وإعدادات الأسطول. يبدأ التوصيل محاكاة قائمة على نقاط التوقف؛ يؤكد السائقون التوصيلات بينما يدير المسؤولون الطلبات ويراقبون الأسطول.
 1. Choose your deliveries|1. اختر نقاط التوصيل
 Select a demo dispatch, import a delivery CSV, or place stops directly on the map in the supported Cairo area.|اختر خطة تجريبية، أو استورد ملف CSV للتوصيل، أو أضف النقاط مباشرة على الخريطة داخل منطقة القاهرة المدعومة.
 2. Plan the dispatch|2. خطّط للتوصيل
@@ -198,8 +433,28 @@ Inspect numbered stops on the map, filter the vehicle manifest, and export your 
 This pilot uses simulated delivery data and static road estimates with optional sampled live traffic. Street tiles require internet and show road names, not live congestion. Browse anywhere with Street; the outlined central Cairo area is the supported routing region. The Offline layer shows bundled Cairo streets without viewport requests. CSV inputs are sent to the selected server for planning; saved plans and offline progress stay on this device. Use fictional stops in the public demo. Reset routes keeps your selected stops and fleet settings. Start dispatch opens a checkpoint-based simulation. Complete stops, add or cancel orders and replan remaining deliveries. Optional live traffic refreshes automatically when configured and online, with partial coverage. Optional GPS navigation is foreground-only. Replanning from GPS sends the selected position to the server; otherwise raw fixes remain on this device. It does not validate actual delivery performance, report fleet locations, or provide turn-by-turn directions.|تستخدم هذه النسخة التجريبية بيانات توصيل افتراضية وتقديرات ثابتة للطرق، مع حركة مرور مباشرة اختيارية ومحدودة التغطية. تتطلب خريطة الشوارع الإنترنت وتعرض أسماء الطرق لا الازدحام المباشر. يمكنك تصفح أي مكان بخريطة الشوارع، لكن منطقة التخطيط المدعومة هي وسط القاهرة الموضحة على الخريطة. تعرض خريطة دون إنترنت شوارع القاهرة المضمّنة دون إرسال طلبات للمنطقة المعروضة. تُرسل مدخلات CSV إلى الخادم المحدد للتخطيط؛ وتبقى الخطط المحفوظة وتقدم التوصيل دون إنترنت على هذا الجهاز. استخدم نقاطًا افتراضية في العرض العام. تحافظ إعادة ضبط المسارات على النقاط المحددة وإعدادات الأسطول. يبدأ التوصيل محاكاة قائمة على نقاط التوقف. أكمل النقاط أو أضف وألغِ الطلبات وأعد تخطيط التوصيلات المتبقية. تُحدّث حركة المرور المباشرة الاختيارية تلقائيًا عند إعدادها والاتصال بالإنترنت، بتغطية جزئية. تعمل ملاحة GPS الاختيارية أثناء ظهور التطبيق. ترسل إعادة التخطيط من GPS الموقع المحدد إلى الخادم؛ وفيما عدا ذلك تبقى الإحداثيات على هذا الجهاز. لا تعني تحققًا ميدانيًا ولا تتبع الأسطول ولا تقدّم تعليمات انعطاف.
 This saves the estimated route, stops and timetable in your current browser, even after closing the page. Only save records on a device you trust.|يحفظ هذا المسار المقدّر ونقاطه وجدوله الزمني داخل المتصفح الحالي، حتى بعد إغلاق الصفحة. احفظ السجلات على جهاز تثق به فقط.
 Dispatch name|اسم خطة التوصيل
+Enter a dispatch name.|أدخل اسم خطة التوصيل.
+Use 80 characters or fewer.|استخدم 80 حرفًا أو أقل.
+No dispatch is available to save.|لا توجد خطة توصيل متاحة للحفظ.
+Could not save this dispatch on this device. Check browser storage and try again.|تعذّر حفظ خطة التوصيل على هذا الجهاز. تحقّق من مساحة تخزين المتصفح وحاول مجددًا.
+No offline progress is available to export.|لا يوجد تقدّم دون اتصال متاح للتصدير.
+Could not export offline progress. Try again before clearing browser storage.|تعذّر تصدير التقدّم دون اتصال. حاول مجددًا قبل مسح تخزين المتصفح.
 Morning Cairo dispatch|جولة توصيل صباحية بالقاهرة
 Cancel|إلغاء
+Confirm|تأكيد
+Clear delivery draft?|مسح مسودة التوصيل؟
+Clear draft|مسح المسودة
+Cancel delivery?|إلغاء التوصيلة؟
+Return to planner?|العودة إلى التخطيط؟
+Replace driver link?|استبدال رابط السائق؟
+The previous link will stop working. Share the new link with the assigned driver.|سيتوقف الرابط السابق عن العمل. شارك الرابط الجديد مع السائق المخصص.
+The driver will lose access and the shared position will be cleared.|سيفقد السائق إمكانية الوصول وسيتم حذف موقعه المشترك.
+Revoke driver link?|إلغاء رابط السائق؟
+Delete saved dispatch?|حذف خطة التوصيل المحفوظة؟
+This saved dispatch will be removed from this browser.|ستُحذف خطة التوصيل المحفوظة من هذا المتصفح.
+Replan from GPS?|إعادة التخطيط من موقع GPS؟
+Route changed. Check the updated deliveries.|تم تغيير المسار. راجع التوصيلات المحدّثة.
+Dispatch changed. Review before returning to the planner.|تغير التوزيع. راجعه قبل العودة إلى التخطيط.
 Save locally|حفظ محليًا
 No window|لا توجد نافذة
 Late estimate|تأخير متوقع
@@ -210,9 +465,15 @@ TOTAL SERVICE|إجمالي التسليم
 TOTAL WAITING|إجمالي الانتظار
 LATE STOPS (EST.)|النقاط المتأخرة (تقدير)
 Routes ready|المسارات جاهزة
+Review the schedule or start dispatch.|راجع جدول التوصيل أو ابدأ التوزيع.
+Review the saved route.|راجع المسار المحفوظ.
 Review dispatch|راجع خطة التوصيل
 No feasible plan found. Try more capacity or disable hard windows.|تعذّر العثور على خطة ممكنة. جرّب زيادة السعة أو إلغاء القيود الإلزامية للنوافذ الزمنية.
 No feasible plan found|تعذّر العثور على خطة ممكنة
+No feasible route was found within the search limit.|لم يُعثر على مسار ممكن ضمن حد البحث.
+Try adjusting delivery windows or vehicle capacity.|جرّب تعديل مواعيد التوصيل أو سعة المركبات.
+A delivery point is outside the supported road graph (150 m snap limit).|تقع نقطة توصيل خارج شبكة الطرق المدعومة (حد المسافة إلى الطريق 150 مترًا).
+Increase capacity or adjust the fleet.|زد السعة أو عدّل عدد المركبات.
 Dispatch optimized.|تم تحسين خطة التوصيل.
 Custom local input — no reference score.|بيانات محلية مخصّصة، دون نتيجة مرجعية للمقارنة.
 Fleet drive time is the sum across vehicles.|زمن قيادة الأسطول هو مجموع أزمنة قيادة جميع المركبات.
@@ -244,11 +505,22 @@ Routes reset. Upload the original CSV to optimize again.|تمت إعادة ضب�
 Fleet updated. Optimize to calculate new routes.|تم تحديث الأسطول. حسّن المسارات لحساب مسارات جديدة.
 CSV exceeds 100 KB.|حجم ملف CSV يتجاوز 100 كيلوبايت.
 Synthetic sample loaded · edit or upload your own CSV|تم تحميل المثال الافتراضي · عدّله أو ارفع ملف CSV الخاص بك
+Reading CSV…|جارٍ قراءة ملف CSV…
+Checking your delivery input…|جارٍ التحقق من بيانات التوصيل…
+Checking CSV and delivery details…|جارٍ التحقق من ملف CSV وتفاصيل التوصيل…
+Enter delivery details|أدخل تفاصيل التوصيل
+CSV validated|تم التحقق من ملف CSV
+Review CSV and delivery details|راجع ملف CSV وتفاصيل التوصيل
+File not accepted|لم يتم قبول الملف
+Loading sample CSV…|جارٍ تحميل المثال…
 Sample unavailable.|المثال غير متاح.
 Download sample|تنزيل المثال
 Capacity|السعة
 Optimizing…|جارٍ تحسين المسارات…
 Optimizing your delivery routes…|جارٍ تحسين مسارات التوصيل…
+Optimizing again. Previous route remains visible.|جارٍ إعادة التحسين. يظل المسار السابق معروضًا.
+Still optimizing. Larger dispatches can take longer.|لا يزال التحسين جاريًا. قد تستغرق الطلبات الكبيرة وقتًا أطول.
+Previous plan kept.|تم الاحتفاظ بالخطة السابقة.
 Upload a CSV or load the sample first.|ارفع ملف CSV أو حمّل المثال أولًا.
 Dispatch plan generated.|تم إنشاء خطة التوصيل.
 TomTom snapshot|لقطة بيانات TomTom
@@ -263,6 +535,8 @@ Live traffic unavailable. Displaying static estimates.|بيانات المرور
 Traffic refresh not applied|لم يُطبّق تحديث المرور
 Saved result restored. Upload a CSV or load sample to re-optimize.|تمت استعادة الخطة المحفوظة. ارفع ملف CSV أو حمّل المثال للتحسين مجددًا.
 Saved dispatch restored · select a new input to calculate another plan|تمت استعادة خطة التوصيل المحفوظة · اختر بيانات جديدة لحساب خطة أخرى
+Saved plan for review. Optimize again to start a dispatch.|خطة محفوظة للمراجعة. أعد تحسين المسارات لبدء التوصيل.
+Route restored. Ready to start dispatch.|تمت استعادة المسار. يمكنك بدء التوصيل.
 Ready to plan.|جاهز للتخطيط.
 Missing trained artifacts. Extract the complete V2 bundle.|ملفات النماذج المدرّبة غير موجودة. استخرج الحزمة الكاملة للإصدار الثاني.
 Remaining duration|المدة المتبقية
@@ -323,6 +597,13 @@ Loading street tiles · online|جارٍ تحميل خريطة الشوارع · 
 Local Cairo road network · offline|شبكة طرق القاهرة المحلية · دون إنترنت
 Local map · Cairo streets only|خريطة محلية · شوارع القاهرة فقط
 VEHICLE CHECKPOINT|نقطة توقف المركبة
+Vehicle checkpoint|نقطة توقف المركبة
+Shared vehicle checkpoints|نقاط توقف المركبات المشتركة
+Shared location|موقع مشترك
+Deliveries at this location|التوصيلات في هذا الموقع
+S Shared stops|S نقاط توصيل مشتركة
+Vehicles at this checkpoint|المركبات عند هذه النقطة
+Vehicle at this checkpoint|المركبة عند هذه النقطة
 COMPLETED DELIVERY|تم التوصيل
 ORIGIN|نقطة الانطلاق
 DELIVERY STOP|نقطة التوصيل
@@ -485,8 +766,10 @@ Synced|تمت المزامنة
     [/^Vehicle (\d+) \(L\)$/, (_, a) => `المركبة ${a} (لتر)`],
     [/^Vehicle (\d+) checkpoint$/, (_, a) => `نقطة توقف المركبة ${a}`],
     [/^Vehicle (\d+)$/, (_, a) => `المركبة ${a}`],
+    [/^([\d,.]+|—) parcels?$/, (_, a) => `${a} طرد`],
     [/^Show (.+) on map$/, (_, a) => `عرض ${a} على الخريطة`],
     [/^Move (.+)$/, (_, a) => `نقل ${a}`],
+    [/^Remove (M\d+)$/, (_, a) => `إزالة ${a}`],
     [/^(.+) (packages|volume|largest|start|end)$/, (_, a,b) =>
       `${a} - ${{packages:"الطرود",volume:"الحجم",largest:"أكبر طرد",start:"البداية",end:"النهاية"}[b]}`],
     [/^Delete "(.+)" from this browser\?$/, (_, a) => `هل تريد حذف «${a}» من هذا المتصفح؟`],
@@ -501,7 +784,7 @@ Synced|تمت المزامنة
     [/^([\d,.]+)× within area$/, (_, a) => `معامل ${a}× داخل المنطقة`],
     [/^(.+) estimated added delay$/, (_, a) => `تأخير إضافي مقدّر: ${translate(a)}`],
     [/^([\d,.]+) stops selected$/, (_, a) => `تم اختيار ${a} نقطة`],
-    [/^([\d,.]+) delivery stops$/, (_, a) => `${a} نقطة توصيل`],
+    [/^([\d,.]+) delivery stops?$/, (_, a) => `${a} نقطة توصيل`],
     [/^([\d,.]+) \/ ([\d,.]+) stops$/, (_, a,b) => `${a} / ${b} نقطة`],
     [/^([\d,.]+) stops$/, (_, a) => `${a} نقطة`],
     [/^([\d,.]+) unsynced completions$/, (_, a) => `${a} نقطة مكتملة بانتظار المزامنة`],
@@ -522,6 +805,7 @@ Synced|تمت المزامنة
     [/^(\d+)m$/, (_, a) => `${a} د`],
     [/^(.+) drive$/, (_, a) => `القيادة: ${translate(a)}`],
     [/^(.+) complete$/, (_, a) => `الانتهاء: ${translate(a)}`],
+    [/^Free capacity (.+)$/, (_, a) => `السعة المتاحة ${translate(a)}`],
     [/^Checkpoint (.+)$/, (_, a) => `نقطة التوقف ${a}`],
     [/^Expected finish (.+)$/, (_, a) => `الانتهاء المتوقع ${a}`],
     [/^sequence (.+)$/, (_, a) => `الترتيب ${a}`],
@@ -532,6 +816,8 @@ Synced|تمت المزامنة
     [/^([^:]+): enter valid parcels and volumes \(largest parcel cannot exceed total\)\.$/, (_, a) => `${a}: أدخل عددًا وأحجامًا صالحة للطرود (لا يجوز أن يتجاوز حجم أكبر طرد الحجم الإجمالي).`],
     [/^([^:]+): enter both local window times with closing after opening\.$/, (_, a) => `${a}: أدخل وقتي النافذة المحلية بحيث تأتي النهاية بعد البداية.`],
     [/^([^:]+): delivery window closes before departure\.$/, (_, a) => `${a}: تنتهي نافذة التوصيل قبل الانطلاق.`],
+    [/^Delivery volume needs ([\d,.]+) L, but the fleet has only ([\d,.]+) L\.$/, (_, a,b) => `تحتاج التوصيلات إلى ${a} لتر، بينما سعة الأسطول المتاحة ${b} لتر فقط.`],
+    [/^Stop (.+) needs ([\d,.]+) L, but the largest vehicle has only ([\d,.]+) L\.$/, (_, a,b,c) => `تحتاج نقطة التوصيل ${a} إلى ${b} لتر، بينما سعة أكبر مركبة ${c} لتر فقط.`],
     [/^CSV requires: (.+)$/, (_, a) => `يتطلب ملف CSV الحقول: ${a}`],
     [/^Unexpected extra value on CSV row (\d+)\.$/, (_, a) => `قيمة إضافية غير متوقعة في صف CSV رقم ${a}.`],
     [/^CSV row (\d+): (.+)$/, (_, a,b) => `صف CSV رقم ${a}: ${translate(b)}`],
@@ -577,7 +863,7 @@ Synced|تمت المزامنة
     ".map-pin", ".saved-title", "#stops-table td:nth-child(3)",
     "#dynamic-table td:nth-child(3)", "#draft-table td:first-child"
   ].join(",");
-  const attributes = ["title", "aria-label", "placeholder", "alt"];
+  const attributes = ["title", "aria-label", "placeholder", "alt", "data-label"];
 
   function localized(original) {
     if (language === "en") return original;
@@ -673,8 +959,6 @@ Synced|تمت المزامنة
 
   window.OptiI18n = Object.freeze({
     t, setLanguage, get language() { return language; },
-    confirm: message => window.confirm(t(message)),
-    alert: message => window.alert(t(message)),
     addTranslations(mapping) {
       for (const [original, localized] of Object.entries(mapping)) dictionary.set(original, localized);
       if (document.body) applyLanguage();

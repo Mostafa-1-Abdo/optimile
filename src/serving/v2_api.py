@@ -15,7 +15,7 @@ from src.simulation.predictor import predict_route
 app = FastAPI(
     title="OptiMile V2 Simulation Pilot",
     description="Local simulation-trained models; not validated on real operations.",
-    version="2.1.0-experimental",
+    version="2.2.0-experimental",
 )
 
 
@@ -30,7 +30,7 @@ _DEMO_SLOT = Lock()
 async def prevent_dispatch_cache(request: HTTPRequest, call_next):
     response = await call_next(request)
     path = request.url.path
-    if (path.startswith("/api/v2/dynamic/") or path in
+    if (path.startswith("/api/v2/dynamic/") or path.startswith("/api/v2/driver") or path in
             {"/api/v2/plan", "/api/v2/custom-plan", "/api/v2/dispatch/custom-preview"}):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
@@ -285,6 +285,30 @@ def _graph(path, mtime):
         return {k: f[k] for k in ("coords", "rows", "cols", "base_seconds")}
 
 
+def prefer_first_equivalent_vehicles(plan):
+    """Assign interchangeable routes to the earliest vehicle IDs.
+
+    Before dispatch, equal-capacity vehicles share the same depot, matrix and
+    constraints. Swap only an occupied later slot with an unused earlier slot
+    of exactly the same capacity. Preserve each route, schedule and cost; do
+    not renumber heterogeneous vehicles or change an active dispatch.
+    """
+    if plan.get("status") != "feasible" or "vehicle_routes" not in plan:
+        return
+    routes = plan["vehicle_routes"]
+    for i, empty in enumerate(routes):
+        if empty["used"]:
+            continue
+        match = next((j for j in range(i + 1, len(routes))
+                      if routes[j]["used"]
+                      and routes[j]["capacity_cm3"] == empty["capacity_cm3"]), None)
+        if match is None:
+            continue
+        occupied = routes[match]
+        routes[i] = {**occupied, "vehicle_id": empty["vehicle_id"]}
+        routes[match] = {**empty, "vehicle_id": occupied["vehicle_id"]}
+
+
 def execute_plan(payload, manifest, base, reference=None):
     automatic = automatic_capacity(manifest, payload.vehicle_count)
     caps = payload.vehicle_capacities_cm3
@@ -355,6 +379,7 @@ def execute_plan(payload, manifest, base, reference=None):
         blocked_arcs=blocked_arcs,
     )
     p = result["plan"]
+    prefer_first_equivalent_vehicles(p)
     sequences = []
     if p["status"] == "feasible":
         if vehicles:
@@ -728,6 +753,15 @@ def static_brand_logo(theme: str):
 @app.get("/brand/logo-{theme}.webp", include_in_schema=False)
 def legacy_static_brand_logo(theme: str):
     return static_brand_logo(theme)
+
+
+@app.get("/driver", include_in_schema=False)
+def driver_home():
+    return FileResponse(WEB / "driver.html", headers={
+        "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+        "Permissions-Policy": "geolocation=(self)",
+    })
 
 
 @app.get("/research")

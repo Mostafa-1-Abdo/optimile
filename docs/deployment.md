@@ -5,9 +5,9 @@ separate frontend host, DNS domain, Streamlit, GPU, or PyTorch is required.
 
 ## Docker-hosted demo
 
-[Current public demo on Railway](https://optimile-v2-production.up.railway.app/).
+[Current stable V2.0.0 public demo on Railway](https://optimile-v2-production.up.railway.app/). The V2.1.0 candidate described in this branch has not been released or deployed.
 
-Deploy the independent repository's `main` branch for V2. V1 remains on the
+Deploy only an approved release from the independent repository; keep the public V2.0.0 deployment until the candidate is reviewed and approved. V1 remains on the
 `v1` branch with its separate Streamlit demo. The same Docker image
 can be hosted on Railway or another compatible service; Render's optional
 `render.yaml` Blueprint remains available. If the host requires payment
@@ -51,11 +51,11 @@ restart may invalidate the checkpoint; the browser retains exportable local
 progress in either case. Recovery tokens are bearer credentials bound to the
 original signed state; current live revisions cannot be overwritten by older
 tokens. Authentication, permanent anti-replay after complete server-state loss,
-and multi-device collaboration are outside this simulation pilot's scope.
+and durable account-linked collaboration are outside this simulation pilot's scope. Scoped online driver links do not create permanent identities.
 Dispatch API responses are marked no-store; the service worker caches only
 the versioned app shell, public catalog and bundled Cairo basemap. When
 changing shell assets, bump the cache version in `src/serving/v2_web/sw.js`.
-The service worker installs the entire new shell before activating it.
+The service worker installs the entire new shell before activating it, claims clients before removing the prior shell, and retains the separate browser-local checkpoint queue. The stable V2.0.0-to-candidate upgrade is tested in a browser fixture with fictional deliveries; it does not deploy the candidate.
 Foreground GPS navigation requires HTTPS (or local development on localhost) and explicit browser permission. Tracking alone does not post or persist raw position fixes. Explicit or opted-in GPS replanning sends one fresh position to the dispatch API; the resulting snapped road origin is part of the client-held signed checkpoint and bounded server session. No GPS trace or background tracking is implemented. Use simulated positions in the public demo.
 The OSM
 cartography is attributed to OpenStreetMap contributors under ODbL 1.0;
@@ -65,6 +65,8 @@ For any Docker-compatible host the same configuration works. Local development
 can continue without the deployment build arguments using the existing
 `data_v2` and `workspace_v2` bundle.
 
-After deployment check `/ready`, open the URL, run Optimize on a demo, Start
-dispatch, Complete next stop, and verify the routes and timing. Do not describe
-a deployment as working until these checks pass on the hosted URL.
+After an approved candidate deployment, check `/ready`, open the URL, optimize fictional deliveries and start dispatch. Open **Driver links & tracking**, create a vehicle-scoped invitation, open it in a separate browser context, confirm one delivery, verify the dispatcher sees the matching progress and revoke the test invitation. Check Settings, the offline shell and recovery on a test device. Do not describe a deployment as working until these checks pass on the hosted URL.
+
+### V2.1 Driver Mode candidate
+
+The optional driver invitation functionality uses scoped, revocable in-memory capabilities and same-origin API requests. Public mode (`OPTIMILE_PUBLIC_DEMO=1`) allows fictional tracking only and ignores `OPTIMILE_FLEET_GPS_SHARING=1`. For a private, operator-controlled HTTPS deployment, explicitly set the latter variable if consenting foreground GPS sharing is appropriate. Driver capabilities and recent positions are not persisted or recoverable after restart. No real customer data should be used until production account authentication, isolation, data retention and security controls are implemented. Driver completion and tracking require connectivity.

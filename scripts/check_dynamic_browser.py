@@ -1,5 +1,6 @@
 """Exercise the actual V2 product with local artifacts, no paid/external API calls."""
 from __future__ import annotations
+from scripts.check_product_ui import settings_toggle
 
 import argparse
 import os
@@ -54,6 +55,8 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 def click_update(selector, suffix, notice):
                     with page.expect_response(lambda r: r.url.endswith(suffix) and r.request.method == "POST", timeout=90000) as event:
                         page.locator(selector).click()
+                        if selector=="#dynamic-cancel":
+                            page.locator("#action-confirm-submit").click()
                     res = event.value
                     assert res.ok, res.text()
                     data = res.json()
@@ -77,7 +80,7 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 optimized = response.value.json()
                 assert optimized["dynamic_seed"]["prepared_id"]
                 wait_state("complete")
-                data = click_update("#dynamic-start", "/dynamic/start", "Dispatch saved")
+                data = click_update("#dynamic-start", "/dynamic/start", "Saved for offline use")
                 assert page.locator("#dynamic-live").is_disabled()
                 assert page.locator("#dynamic-auto").is_disabled()
                 assert data["metrics"]["pending"] == 25
@@ -87,7 +90,40 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 v = next(v for v in data["fleet"] if v["pending"])
                 page.locator("#dynamic-vehicle").select_option(v["vehicle"])
                 first = v["schedule"][0]["stop_id"]
-                data = click_update("#dynamic-complete", "/event", "Offline deliveries synchronized successfully")
+                # Exercise the real driver interface over a separate device
+                # context, not a direct API shortcut. All orders remain synthetic.
+                page.locator("#fleet-tracking-panel summary").click()
+                row = page.locator(f'.fleet-link-row[data-vehicle="{v["vehicle"]}"]')
+                row.get_by_text("Create driver link", exact=True).click()
+                row.locator(".fleet-link-preview").wait_for(state="visible")
+                link = row.locator(".fleet-link-url").input_value()
+                row.locator(".fleet-link-hide").click()
+                driver_context = browser.new_context(viewport={"width":390,"height":844},
+                    is_mobile=True, has_touch=True, reduced_motion="reduce")
+                driver_context.route("https://tile.openstreetmap.org/**", lambda r:r.abort())
+                driver = driver_context.new_page()
+                driver.on("pageerror", lambda e: issues.append(str(e)))
+                driver.goto(link)
+                driver.wait_for_function("!document.querySelector('#driver-content').hidden")
+                pending = driver.locator("#driver-pending").inner_text()
+                assert driver.locator("#driver-next-stop").inner_text() == first
+                driver.locator("#driver-complete").click()
+                assert driver.locator("#driver-completion-id").inner_text() == first
+                driver.locator("#driver-completion-cancel").click()
+                assert driver.locator("#driver-pending").inner_text() == pending
+                driver.locator("#driver-complete").click()
+                driver.locator("#driver-completion-submit").click()
+                driver.wait_for_function("n=>document.querySelector('#driver-pending').textContent.trim()===n",
+                                         arg=str(int(pending)-1))
+                # No dispatcher refresh or direct completion request: the
+                # ordinary fleet polling path must find the exact new status.
+                page.wait_for_function("OfflineDispatch.get().active.metrics.pending===24", timeout=45000)
+                row.get_by_text("Show link", exact=True).click()
+                assert row.locator(".fleet-link-url").input_value() == link
+                row.locator(".fleet-link-hide").click()
+                page.locator("#fleet-tracking-panel summary").click()
+                driver_context.close()
+                data=page.evaluate("OfflineDispatch.get().active")
                 assert first in data["completed"]
                 assert data["metrics"]["pending"] == 24
                 pos = next(x for x in data["stops"] if x["id"] == first)
@@ -126,17 +162,18 @@ def check(chromium_path=None, port=8772, screenshot_dir=None):
                 assert data["metrics"]["traffic_delay_seconds"] > 0
                 assert data["metrics"]["remaining_drive_seconds"] > before
                 shot("02_traffic_dark.png")
-                page.locator("#theme").click()
+                settings_toggle(page, "#theme")
                 shot("03_traffic_light.png")
                 page.set_viewport_size({"width": 390, "height": 844})
                 page.wait_for_timeout(500)
                 assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
                 page.on("dialog", lambda d: d.accept())
                 page.locator("#dynamic-end").click()
+                page.locator("#action-confirm-submit").click()
                 wait_state("complete")
                 assert page.locator("#dynamic-start").is_visible() and page.locator("#reset-routes").is_visible()
                 assert not issues, issues
-                print("PASS dynamic UI: checkpoints, add/cancel, traffic-weighted replanning, mobile, restore original plan.")
+                print("PASS dynamic UI: two-device driver confirmation and automatic fleet sync, checkpoints, add/cancel, traffic-weighted replanning, mobile, restore original plan.")
                 browser.close()
         finally:
             server.terminate()

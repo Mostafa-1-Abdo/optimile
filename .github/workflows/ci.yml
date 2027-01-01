@@ -2,7 +2,7 @@ name: CI
 
 "on":
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -26,7 +26,10 @@ jobs:
         with:
           node-version: "22"
       - name: Test GPS geometry
-        run: node --test tests/gps_geometry.test.js
+        run: |
+          node --test tests/gps_geometry.test.js
+          node --check src/serving/v2_web/driver.js
+          node --check src/serving/v2_web/fleet.js
       - name: Install and test V2 runtime
         run: |
           python -m pip install -r requirements.txt
@@ -84,3 +87,77 @@ jobs:
           python -m pip install torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu
           python -m pip check
           python -m unittest discover -s tests -p "test_ppo_policy.py" -v
+
+  driver-browser:
+    name: V2.1 two-device driver and fleet browser acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install runtime and Chromium
+        run: |
+          python -m pip install -r requirements.txt playwright
+          python -m playwright install --with-deps chromium
+      - name: Test mobile and desktop driver sessions
+        run: python -m scripts.check_fleet_browser
+      - name: Test complete dispatcher and driver workflow
+        run: python -m scripts.check_product_ui --screenshots /tmp/optimile-ui
+      - name: Test delivery identifiers and same-tab driver switching
+        run: python -m scripts.check_identifier_browser
+      - name: Test delivery addition, capacity validation and cancellation
+        run: python -m scripts.check_order_management_browser
+      - name: Test co-located vehicle checkpoints
+        run: python -m scripts.check_shared_checkpoint_browser
+      - name: Test traffic status and offline-safe traffic controls
+        run: python -m scripts.check_workspace_traffic_browser
+      - name: Test responsive product layout across languages and themes
+        run: python -m scripts.check_responsive_browser
+      - name: Check workspace settings and layout
+        run: python -m scripts.check_workspace_settings_browser
+      - name: Audit the rendered product for accessibility
+        run: |
+          npm install --prefix /tmp/optimile-a11y --no-audit --no-fund axe-core@4.14.1
+          OPTIMILE_TEST_AXE=/tmp/optimile-a11y/node_modules/axe-core/axe.min.js python -m scripts.check_workspace_accessibility_browser
+      - name: Test workspace offline reload and checkpoint synchronization
+        run: python -m scripts.check_workspace_offline_browser
+      - name: Test stable V2.0 offline shell upgrade
+        run: |
+          git rev-parse --verify refs/tags/v2.0.0 >/dev/null 2>&1 || git fetch --depth=1 origin refs/tags/v2.0.0:refs/tags/v2.0.0
+          python -m scripts.check_workspace_upgrade_browser --previous-ref v2.0.0
+      - name: Test mobile planner and saved routes
+        run: python -m scripts.check_workspace_inputs_browser
+      - name: Upload fictional UI test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: optimile-ui-test
+          path: /tmp/optimile-ui
+          if-no-files-found: ignore
+          retention-days: 3
+
+  browser-compatibility:
+    name: V2 workspace on ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install runtime and selected browser engine
+        run: |
+          python -m pip install -r requirements.txt playwright
+          python -m playwright install --with-deps ${{ matrix.browser }}
+      - name: Test planning, dispatch, responsive layout and driver completion
+        run: python -m scripts.check_cross_engine_browser --browser ${{ matrix.browser }}

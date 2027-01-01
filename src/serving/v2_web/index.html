@@ -11,6 +11,8 @@
     <link href="/static/v2/vendor/leaflet/leaflet.css" rel="stylesheet" />
     <link href="/static/v2/product.css" rel="stylesheet" />
     <link href="/static/v2/rtl.css" rel="stylesheet" />
+    <link href="/static/v2/fleet.css" rel="stylesheet" />
+    <link href="/static/v2/workspace-ui.css" rel="stylesheet" />
   </head>
   <body class="product">
     <header class="topbar">
@@ -58,24 +60,25 @@
             stroke-linecap="round"
             aria-hidden="true"
           >
-            <circle cx="12" cy="12" r="4" />
+            <circle class="theme-sun" cx="12" cy="12" r="4" />
             <path
-              d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"
+              class="theme-sun" d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"
             />
+            <path class="theme-moon" d="M20.5 14.2A8.9 8.9 0 0 1 9.8 3.5 9 9 0 1 0 20.5 14.2Z" stroke-linejoin="round" />
           </svg>
         </button>
       </div>
     </header>
     <main class="product-main">
-      <aside id="offline-status" class="offline-status" data-connection="online" aria-label="Connection and device storage">
+      <aside id="offline-status" class="offline-status" data-connection="online" hidden aria-label="Connection and device storage">
         <div><span class="connection-dot" aria-hidden="true"></span>
-          <span id="offline-message" role="status">Online · preparing offline map…</span>
+          <span id="offline-message" role="status">Preparing offline map…</span>
           <small id="offline-count" aria-live="polite"></small></div>
         <div class="offline-actions">
-          <button id="install-app" type="button" class="secondary" aria-haspopup="dialog">Install app</button>
           <button id="offline-retry" type="button" class="secondary" hidden>Retry synchronization</button>
           <button id="offline-export" type="button" class="secondary" hidden>Export offline progress</button>
         </div>
+        <p id="offline-export-error" class="offline-export-error" role="alert" hidden></p>
       </aside>
       <section id="planner" class="page">
         <div class="planner-layout">
@@ -88,6 +91,9 @@
                 >Ready to plan</span
               >
             </div>
+            <div id="notice" class="notice" role="status" tabindex="-1">
+              Preparing delivery locations…
+            </div>
             <form id="plan-form">
               <div
                 class="source-tabs"
@@ -95,13 +101,13 @@
                 aria-label="Delivery source"
               >
                 <button type="button" data-source="catalog" aria-pressed="true">
-                  Demo
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/></svg><span>Demo</span>
                 </button>
                 <button type="button" data-source="custom" aria-pressed="false">
-                  Import CSV
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><span>Import CSV</span>
                 </button>
                 <button type="button" data-source="manual" aria-pressed="false">
-                  On map
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><span>On map</span>
                 </button>
               </div>
               <select id="input-mode" hidden aria-label="Delivery source">
@@ -125,7 +131,7 @@
                 >
                   Try sample CSV
                 </button>
-                <div id="csv-info" class="field-hint">Up to 100 stops</div>
+                <div id="csv-info" class="field-hint" role="status">Up to 100 stops</div>
                 <label for="depot-lat">Depot latitude</label
                 ><input
                   id="depot-lat"
@@ -183,7 +189,7 @@
                 </div>
               </div>
 
-              <label for="vehicles">Fleet</label>
+              <label for="vehicles">Available vehicles</label>
               <div class="fleet-stepper">
                 <button
                   id="fleet-minus"
@@ -198,7 +204,7 @@
                   min="1"
                   max="6"
                   value="1"
-                  aria-label="Vehicle count"
+                  aria-label="Available vehicles" aria-describedby="fleet-limit-hint"
                 />
                 <button
                   id="fleet-plus"
@@ -208,6 +214,7 @@
                   +
                 </button>
               </div>
+              <p id="fleet-limit-hint" class="field-hint" hidden>Pilot limit: 6 vehicles.</p>
               <details id="fleet-options" class="advanced">
                 <summary>Vehicle capacity</summary>
                 <label for="capacity">Capacity / vehicle (litres)</label
@@ -219,9 +226,7 @@
                   max="100000"
                   step="any"
                 />
-                <div class="field-hint">
-                  Leave blank to estimate capacity automatically from parcel volumes.
-                </div>
+                <div class="field-hint">Leave blank for automatic capacity.</div>
                 <label id="individual-toggle" class="toggle" hidden
                   ><input id="individual" type="checkbox" /><span
                     >Different vehicle capacities</span
@@ -233,12 +238,25 @@
                 <input id="windows" type="checkbox" />
                 <span>
                   Enforce delivery time windows
-                  <small id="windows-hint">Off: arrival estimates only.</small>
+                  <small id="windows-hint">Off: estimated arrivals only.</small>
                 </span>
               </label>
-              <button id="run" class="primary" type="submit" disabled>
-                Optimize routes <span aria-hidden="true">→</span>
+              <div id="plan-actions" class="plan-actions">
+              <button id="dynamic-start" type="button" class="primary dispatch-cta" hidden>Start dispatch</button>
+              <div class="plan-next-actions">
+                <button id="run" class="primary" type="submit" disabled>
+                Optimize routes <span class="inline-arrow" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8h11m-4-4 4 4-4 4"/></svg></span>
               </button>
+                <button
+                  id="manifest-link"
+                  type="button"
+                  class="secondary"
+                  hidden
+                >
+                  Delivery schedule
+                </button>
+              </div>
+              </div>
             </form>
             <section
               id="dynamic-controls"
@@ -246,19 +264,20 @@
               aria-label="Dispatch controls"
             >
               <div class="dispatch-mode">
-                <span class="mode-dot"></span> Simulation in progress
+                <span class="mode-dot"></span><span id="dynamic-state-text">Dispatch active</span>
               </div>
-              <p class="fine">
-                Confirm each delivery manually. Optional GPS follows the selected vehicle on this device.
-              </p>
-              <label for="dynamic-vehicle">Vehicle</label>
+              <label for="dynamic-vehicle">Vehicle <span id="dynamic-vehicle-color" class="vehicle-selection-color" aria-hidden="true" hidden></span></label>
               <select id="dynamic-vehicle"></select>
-              <div id="dynamic-vehicle-summary" class="field-hint"></div>
-              <button id="dynamic-complete" type="button" class="primary">
-                Complete next stop <span aria-hidden="true">→</span>
-              </button>
+              <p id="fleet-overview-hint" class="field-hint" hidden>Select a vehicle to inspect its route.</p>
+              <div id="dynamic-vehicle-summary" class="selected-vehicle">
+                <div class="next-stop-label"><span id="dynamic-next-label">Next delivery</span><strong id="dynamic-next-id">—</strong></div>
+                <div class="selected-vehicle-stats"><span id="dynamic-next-eta-field"><strong id="dynamic-next-eta">—</strong> <span>ETA</span></span><span><strong id="dynamic-free-capacity">—</strong> <span>Free capacity</span></span></div>
+              </div>
+              <button id="fleet-shortcut" type="button" class="secondary fleet-shortcut">Driver links &amp; tracking <span class="inline-arrow" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 12 4M6 4h6v6"/></svg></span></button>
               <details class="advanced" id="dynamic-orders">
-                <summary>Manage orders</summary>
+                <summary>Add or cancel deliveries</summary>
+                <p id="dynamic-orders-hint" class="field-hint" hidden>Choose a vehicle above to add or cancel its deliveries.</p>
+                <p id="dynamic-order-feedback" class="order-feedback" role="status" hidden></p>
                 <form id="dynamic-add-form">
                   <button
                     id="dynamic-pick-order"
@@ -286,6 +305,7 @@
                       <label for="dynamic-volume">Total litres</label
                       ><input
                         id="dynamic-volume"
+                        aria-describedby="dynamic-order-capacity"
                         type="number"
                         min="0.01"
                         max="100000"
@@ -326,6 +346,7 @@
                   <p class="field-hint">
                     New parcels must be available on the selected vehicle.
                   </p>
+                  <p id="dynamic-order-capacity" class="field-hint capacity-warning" role="status" hidden></p>
                   <button
                     type="submit"
                     id="dynamic-add"
@@ -335,20 +356,22 @@
                     Add delivery
                   </button>
                 </form>
-                <label for="dynamic-cancel-stop">Cancel delivery</label>
-                <select id="dynamic-cancel-stop"></select>
-                <p class="field-hint">
-                  Map number · delivery ID. Select to locate it on the map.
-                </p>
-                <button id="dynamic-cancel" class="secondary" type="button">
-                  Cancel delivery
-                </button>
-                <p class="field-hint">
-                  Cancelled parcels still occupy vehicle capacity in this pilot.
-                </p>
+                <div id="dynamic-cancel-controls">
+                  <label for="dynamic-cancel-stop">Cancel delivery</label>
+                  <select id="dynamic-cancel-stop"></select>
+                  <p class="field-hint">
+                    Map number · delivery ID. Select to locate it on the map.
+                  </p>
+                  <button id="dynamic-cancel" class="secondary" type="button">
+                    Cancel delivery
+                  </button>
+                  <p class="field-hint">
+                    Cancelled parcels still occupy vehicle capacity in this pilot.
+                  </p>
+                </div>
               </details>
               <details class="advanced" id="dynamic-traffic">
-                <summary>Traffic conditions</summary>
+                <summary>Traffic conditions <span id="dynamic-traffic-state" class="traffic-state">Static estimates</span></summary>
                 <label class="toggle" id="dynamic-auto-label">
                   <input id="dynamic-auto" type="checkbox" disabled />
                   <span
@@ -437,18 +460,10 @@
                 Return to planner
               </button>
             </section>
-            <div id="notice" class="notice" role="status">
-              Preparing delivery locations…
-            </div>
           </section>
           <div class="workspace">
             <section class="panel map-panel">
-              <div id="map-wrap">
-                <div
-                  id="map"
-                  role="region"
-                  aria-label="Interactive dispatch map"
-                ></div>
+              <div class="map-card-heading"><h2 id="dispatcher-map-title"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg> Route map</h2>
                 <div class="map-tools">
                   <div
                     class="map-layer-control"
@@ -456,7 +471,7 @@
                     aria-label="Map style"
                   >
                     <button id="street-map" type="button" aria-pressed="false">
-                      Street
+                      Online
                     </button>
                     <button id="offline-map" type="button" aria-pressed="true">
                       Offline
@@ -493,25 +508,18 @@
                     </svg>
                   </button>
                 </div>
+              </div>
+              <div id="map-wrap">
+                <button id="skip-map" class="map-skip" type="button">Skip map markers</button>
+                <div
+                  id="map"
+                  role="region"
+                  aria-label="Interactive dispatch map"
+                ></div>
+
                 <div id="map-empty">Your delivery points will appear here</div>
               </div>
-              <section id="gps-card" class="gps-card" hidden aria-label="GPS navigation">
-                <div class="gps-heading">
-                  <div><strong>GPS navigation</strong> <span aria-hidden="true">·</span> <strong id="gps-vehicle"></strong><p id="gps-state" role="status">GPS is off. Enable it to follow this vehicle.</p></div>
-                  <div class="gps-actions"><button id="gps-toggle" class="secondary" type="button" aria-pressed="false">Start GPS</button><button id="gps-follow" class="secondary" type="button" aria-pressed="true" hidden>Following position</button><button id="gps-replan" class="secondary" type="button" hidden disabled>Replan from GPS</button></div>
-                </div>
-                <div class="gps-metrics">
-                  <div><small>Next delivery</small><strong id="gps-stop-id" data-no-translate>—</strong></div>
-                  <div><small>Distance to next</small><strong id="gps-next-distance">—</strong></div>
-                  <div><small>Drive to next</small><strong id="gps-next-time">—</strong></div>
-                  <div><small>Route remaining</small><strong id="gps-route-distance">—</strong></div>
-                  <div><small>Remaining drive estimate</small><strong id="gps-route-time">—</strong></div>
-                  <div><small>GPS accuracy</small><strong id="gps-accuracy">—</strong></div>
-                </div>
-                <div id="gps-auto-row" class="gps-auto-row" hidden><label><input id="gps-auto" type="checkbox" /> <span>Automatic GPS replanning</span></label><small>Send a fresh position only when replanning; off by default.</small></div>
-                <p class="gps-hint">GPS fixes stay on this device unless you request GPS replanning or enable automatic GPS replanning. Street map tiles reveal the map viewport to OpenStreetMap; choose Offline to avoid tile requests. Estimated driving time, not turn-by-turn directions. Stop safely before using the screen.</p>
-              </section>
-              <div class="map-footer">
+              <div class="map-footer" id="map-after" role="region" aria-label="Map legend and controls" tabindex="-1">
                 <div id="legend" class="legend">
                   <span>◆ Depot</span><span>● Stop</span>
                 </div>
@@ -573,7 +581,7 @@
             </section>
             <div class="under-map">
               <p id="map-data-scope">
-                Central Cairo · Simulation estimates · Static roads
+                Cairo pilot · Travel estimates
               </p>
               <div class="dispatch-links">
                 <button
@@ -585,56 +593,70 @@
                 >
                   Refresh now
                 </button>
-                <button
-                  id="dynamic-start"
-                  type="button"
-                  class="secondary"
-                  hidden
-                >
-                  Start dispatch
-                </button>
-                <button
-                  id="manifest-link"
-                  type="button"
-                  class="secondary"
-                  hidden
-                >
-                  Delivery schedule
-                </button>
+
+
               </div>
             </div>
+            <section class="panel dispatch-panel" id="dynamic-panel" hidden>
+              <div class="section-head">
+                <div>
+                  <h3>Deliveries</h3>
+                </div>
+                <button id="dynamic-refresh" type="button" class="secondary">
+                  Refresh status
+                </button>
+              </div>
+              <details id="fleet-tracking-panel" class="fleet-tracking" hidden>
+                <summary>Driver links &amp; tracking</summary>
+                <p class="fine">Share a private route link with each driver.</p>
+                <p class="fine fleet-link-hint">Hide and show links in this tab without disconnecting a driver. If you reload, use the original shared link or replace it.</p>
+                <div id="fleet-tracking-list" role="group" aria-label="Assigned driver links"></div>
+                <p id="fleet-tracking-status" class="fine" role="status" hidden></p>
+              </details>
+              <div class="table-toolbar dispatch-table-toolbar">
+                <label for="dynamic-stop-filter">Find stop</label>
+                <input id="dynamic-stop-filter" type="search" placeholder="Stop ID" aria-label="Search stop ID" />
+                <label for="dynamic-status-filter">Status</label>
+                <select id="dynamic-status-filter">
+                  <option value="">All statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+                <span id="dynamic-visible-stops" aria-live="polite"></span>
+              </div>
+              <div class="table-scroll delivery-table-scroll">
+                <table role="table" aria-label="Deliveries">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader">Order</th>
+                      <th role="columnheader">Vehicle</th>
+                      <th role="columnheader">Stop</th>
+                      <th role="columnheader">Parcels</th>
+                      <th role="columnheader">ETA</th>
+                      <th role="columnheader">Service</th>
+                      <th role="columnheader">Window</th>
+                      <th role="columnheader">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dynamic-table" role="rowgroup"></tbody>
+                </table>
+                <p class="table-empty" id="dynamic-table-empty" hidden>No matching deliveries.</p>
+              </div>
+              <p id="dynamic-event-log" hidden></p>
+            </section>
           </div>
-        </div>
-        <section class="panel dispatch-panel" id="dynamic-panel" hidden>
-          <div class="section-head">
-            <div>
-              <h3>Dispatch progress</h3>
-              <p class="fine" id="dynamic-progress">Waiting for dispatch</p>
+          <section id="fleet-overview-panel" class="panel fleet-overview" hidden>
+            <div class="section-head">
+              <div>
+                <h3>Fleet status</h3>
+                <p class="fine" id="dynamic-progress">Waiting for dispatch</p>
+              </div>
             </div>
-            <button id="dynamic-refresh" type="button" class="secondary">
-              Refresh status
-            </button>
-          </div>
-          <div id="dynamic-fleet-cards" class="vehicle-cards"></div>
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Order</th>
-                  <th>Vehicle</th>
-                  <th>Stop</th>
-                  <th>Parcels</th>
-                  <th>ETA</th>
-                  <th>Service</th>
-                  <th>Window</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody id="dynamic-table"></tbody>
-            </table>
-          </div>
-          <p id="dynamic-event-log" class="fine" role="status"></p>
-        </section>
+            <div class="fleet-progress-rail" aria-hidden="true"><span id="fleet-progress-complete"></span><span id="fleet-progress-cancelled"></span></div>
+            <div id="dynamic-fleet-cards" class="vehicle-cards"></div>
+          </section>
+        </div>
         <section id="draft-panel" hidden class="panel draft-panel">
           <div class="section-head">
             <div>
@@ -654,21 +676,21 @@
             stop on the map.
           </div>
           <div class="table-scroll" id="draft-wrap" hidden>
-            <table class="draft-table">
-              <thead>
-                <tr>
-                  <th>Stop</th>
-                  <th>Latitude</th>
-                  <th>Longitude</th>
-                  <th>Parcels</th>
-                  <th>Total L</th>
-                  <th>Largest L</th>
-                  <th>Window opens</th>
-                  <th>Window closes</th>
-                  <th></th>
+            <table class="draft-table" role="table" aria-label="Delivery details">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader">Stop</th>
+                  <th role="columnheader">Latitude</th>
+                  <th role="columnheader">Longitude</th>
+                  <th role="columnheader">Parcels</th>
+                  <th role="columnheader">Total L</th>
+                  <th role="columnheader">Largest L</th>
+                  <th role="columnheader">Window opens</th>
+                  <th role="columnheader">Window closes</th>
+                  <th role="columnheader" aria-label="Remove"></th>
                 </tr>
               </thead>
-              <tbody id="draft-table"></tbody>
+              <tbody id="draft-table" role="rowgroup"></tbody>
             </table>
           </div>
           <p class="fine">
@@ -680,7 +702,7 @@
         <section class="panel dispatch-panel" id="manifest-panel" hidden>
           <div class="section-head">
             <div>
-              <h3>Delivery schedule</h3>
+              <h3 tabindex="-1">Delivery schedule</h3>
             </div>
             <div class="map-buttons">
               <button id="save-current" class="secondary save-current" disabled>
@@ -696,9 +718,8 @@
             Select and optimize a route to inspect stop order and estimated
             duration.
           </div>
-          <details id="schedule-details" class="advanced">
-            <summary>Schedule breakdown</summary>
-            <div id="operations-summary" class="operations-summary"></div>
+          <div id="schedule-extras" class="schedule-extras">
+            <div id="operations-summary" class="window-summary" aria-live="polite"></div>
             <button
               id="baseline"
               type="button"
@@ -710,7 +731,7 @@
             >
               Compare simulated driver
             </button>
-          </details>
+          </div>
           <details id="cost-panel" class="cost-panel">
             <summary>Estimate operating time cost</summary>
             <div class="cost-body">
@@ -744,123 +765,170 @@
               type="search"
               placeholder="Stop ID"
               aria-label="Search stop ID"
-            /><span id="visible-stops"></span>
+            /><span id="visible-stops" aria-live="polite"></span>
           </div>
-          <div class="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Order</th>
-                  <th>Vehicle</th>
-                  <th>Stop</th>
-                  <th>Packages</th>
-                  <th>Service</th>
-                  <th>ETA</th>
-                  <th>Window</th>
-                  <th>Status</th>
+          <div class="table-scroll delivery-table-scroll">
+            <table role="table" aria-label="Delivery schedule">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader">Order</th>
+                  <th role="columnheader">Vehicle</th>
+                  <th role="columnheader">Stop</th>
+                  <th role="columnheader">Packages</th>
+                  <th role="columnheader">Service</th>
+                  <th role="columnheader">ETA</th>
+                  <th role="columnheader">Window</th>
+                  <th role="columnheader">Status</th>
                 </tr>
               </thead>
-              <tbody id="stops-table"></tbody>
+              <tbody id="stops-table" role="rowgroup"></tbody>
             </table>
+            <p class="table-empty" id="planned-table-empty" hidden>No matching deliveries.</p>
           </div>
         </section>
       </section>
-      <section id="saved-panel" class="panel saved-panel" hidden>
-        <div class="section-head">
-          <div>
-            <h3>Saved dispatches</h3>
-            <p class="fine">
-              Save a completed plan to reopen it in this browser. Nothing is
-              uploaded.
-            </p>
-          </div>
-        </div>
+      <section id="saved-panel" class="saved-panel" aria-labelledby="saved-page-title" hidden>
+        <header class="guide-intro">
+          <span class="brand-accent" aria-hidden="true"></span>
+          <h1 id="saved-page-title">Saved dispatches</h1>
+          <p>Saved plans stay in this browser for review and export. Optimize again to start a new dispatch.</p>
+        </header>
         <div id="saved-results" class="saved-grid">
           <p class="fine">No saved dispatches yet.</p>
         </div>
       </section>
-      <section id="workspace-guide" class="panel guide-panel" hidden>
-        <h3>Workspace guide</h3>
-        <div class="guide-grid">
-          <div>
-            <strong>1. Choose your deliveries</strong>
-            <p>
-              Select a demo dispatch, import a delivery CSV, or place stops
-              directly on the map in the supported Cairo area.
-            </p>
-          </div>
-          <div>
-            <strong>2. Plan the dispatch</strong>
-            <p>
-              Choose vehicle count, capacity and delivery windows. Optimize to
-              assign stops and estimate arrival times.
-            </p>
-          </div>
-          <div>
-            <strong>3. Review and share</strong>
-            <p>
-              Inspect numbered stops on the map, filter the vehicle manifest,
-              and export your plan.
-            </p>
-          </div>
+      <section id="workspace-guide" class="guide-panel" aria-labelledby="guide-title" hidden>
+        <header class="guide-intro">
+          <span class="brand-accent" aria-hidden="true"></span>
+          <h1 id="guide-title">Workspace guide</h1>
+          <p>Plan routes, manage deliveries and connect your drivers.</p>
+        </header>
+        <div class="guide-grid guide-steps">
+          <article class="guide-step">
+            <span class="guide-number" aria-hidden="true">01</span>
+            <h2>Choose your deliveries</h2>
+            <p>Select a demo dispatch, import a delivery CSV, or place stops on the map in the supported Cairo area.</p>
+          </article>
+          <article class="guide-step">
+            <span class="guide-number" aria-hidden="true">02</span>
+            <h2>Plan the dispatch</h2>
+            <p>Choose vehicles, capacity and delivery windows. Optimize to estimate arrival times.</p>
+          </article>
+          <article class="guide-step">
+            <span class="guide-number" aria-hidden="true">03</span>
+            <h2>Review and dispatch</h2>
+            <p>Inspect the stops, filter by vehicle, then start dispatch or export the plan.</p>
+          </article>
         </div>
-        <h3>GPS navigation</h3>
-        <p class="fine">Start a dispatch, select your vehicle, then press Start GPS and allow location access. The map follows your phone and trims the active road leg as you move. Confirm each delivery manually. If you leave the route, use Replan from GPS or enable automatic GPS replanning. Replanning sends one fresh location to the server and changes the selected vehicle origin, not its delivery history. A connection and the supported Cairo road network are required. Keep the app visible and use it safely.</p>
-        <h3>Offline dispatch</h3>
-        <p class="fine">On iPhone or iPad: open OptiMile in Safari, tap Share, choose Add to Home Screen, then tap Add. On Android or desktop, use the browser's Install app or Add to Home Screen option if available.</p>
-        <p class="fine">Open the app online first, optimize and start a dispatch to save it on this device. Wait until the offline map is ready. You can install the app from your browser or add it to your home screen. While offline, view your saved route and complete the next stops. New optimization, added or cancelled orders and live traffic need a connection. Completed stops synchronize in order when you reconnect. If synchronization cannot be recovered, export your saved progress before returning to the planner. Device storage may be cleared by the browser; save only fictional demo stops on a device you trust.</p>
-        <p class="fine">
-          This pilot uses simulated delivery data and static road estimates with optional sampled live traffic. Street tiles require internet and show road names, not live congestion. Browse anywhere with Street; the outlined central Cairo area is the supported routing region. The Offline layer shows bundled Cairo streets without viewport requests. CSV inputs are sent to the selected server for planning; saved plans and offline progress stay on this device. Use fictional stops in the public demo. Reset routes keeps your selected stops and fleet settings. Start dispatch opens a checkpoint-based simulation. Complete stops, add or cancel orders and replan remaining deliveries. Optional live traffic refreshes automatically when configured and online, with partial coverage. Optional GPS navigation is foreground-only. Replanning from GPS sends the selected position to the server; otherwise raw fixes remain on this device. It does not validate actual delivery performance, report fleet locations, or provide turn-by-turn directions.
-        </p>
+        <div class="guide-operations">
+          <article class="guide-section">
+            <h2>Driver links &amp; tracking</h2>
+            <ul>
+              <li>Create one private link per assigned vehicle after starting dispatch.</li>
+              <li>Drivers see only their route, confirm stops and choose whether to share a location.</li>
+              <li>Renew or revoke a driver link at any time.</li>
+            </ul>
+          </article>
+          <article class="guide-section">
+            <h2>GPS navigation</h2>
+            <ul>
+              <li>Open the driver link, select Start GPS and grant permission.</li>
+              <li>Follow the estimated route and confirm deliveries manually. Stop safely before interacting.</li>
+              <li>Navigation is foreground-only and does not provide turn-by-turn directions.</li>
+            </ul>
+          </article>
+        </div>
+        <article class="guide-section guide-offline">
+          <div class="help-offline-heading"><h2>Offline dispatch</h2><p id="offline-readiness" class="fine" role="status">Preparing offline map…</p><button id="install-app" type="button" class="secondary" aria-haspopup="dialog">Install app</button></div>
+          <div class="guide-offline-grid">
+            <div>
+              <strong>Before going offline</strong>
+              <p>Open the app online, wait for the offline map to be ready, then optimize and start your dispatch.</p>
+            </div>
+            <div>
+              <strong>While offline</strong>
+              <p>View saved routes and dispatch progress. Order changes, delivery confirmations, optimization and live traffic require a connection.</p>
+            </div>
+          </div>
+          <details class="guide-detail">
+            <summary>Recover saved progress</summary>
+            <p>Existing queued updates synchronize on reconnect. If recovery fails, export your saved progress before returning to the planner. Browser storage can be cleared.</p>
+          </details>
+        </article>
+        <article class="guide-section guide-pilot">
+          <div class="guide-pilot-head"><h2>About this pilot</h2><span class="guide-pilot-label">Simulated data</span></div>
+          <p>Use fictional deliveries in the public demo. Estimates are not validated delivery performance.</p>
+          <details class="guide-detail"><summary>Coverage and traffic</summary>
+            <p>Routing is supported in the outlined central Cairo area. The online street map shows road names, not live congestion. The offline map uses bundled Cairo streets without viewport requests. Optional sampled live traffic requires configuration and internet and has partial coverage.</p>
+          </details>
+          <details class="guide-detail"><summary>Data and location privacy</summary>
+            <p>CSV inputs go to the selected planning server. Saved plans and offline progress stay on this device; use a trusted device. Public demo tracking is fictional. Private deployments may enable explicit, foreground GPS sharing or replanning with driver consent; a replan sends a fresh fix. Otherwise GPS fixes stay on the device. No position history is stored.</p>
+          </details>
+          <details class="guide-detail"><summary>Reset and restart</summary>
+            <p>Reset routes retains selected delivery points and fleet settings. Start dispatch creates a checkpoint-based simulation; drivers confirm deliveries while dispatchers manage orders and monitor the fleet.</p>
+          </details>
+        </article>
       </section>
     </main>
-    <dialog id="install-dialog" aria-labelledby="install-title">
-      <h3 id="install-title">Install OptiMile</h3>
+    <dialog id="install-dialog" class="workspace-dialog" aria-labelledby="install-title">
+      <header class="workspace-dialog-head">
+        <span class="action-confirm-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 15v5h14v-5"/>
+          </svg>
+        </span>
+        <h2 id="install-title">Install OptiMile</h2>
+      </header>
       <div class="install-guide">
-        <div>
+        <section>
           <strong>iPhone or iPad</strong>
-          <p class="fine">Open this site in Safari, tap Share, choose Add to Home Screen, then tap Add.</p>
-        </div>
-        <div>
+          <p>Open this site in Safari, tap Share, choose Add to Home Screen, then tap Add.</p>
+        </section>
+        <section>
           <strong>Android or desktop</strong>
-          <p class="fine">Open the browser menu and choose Install app or Add to Home Screen, if available.</p>
-        </div>
-        <p class="fine">Open OptiMile online first. Wait until the offline map is ready, then optimize and start a dispatch before disconnecting.</p>
+          <p>Open the browser menu and choose Install app or Add to Home Screen, if available.</p>
+        </section>
+        <p class="workspace-dialog-note">Open OptiMile online first. Wait until the offline map is ready, then optimize and start a dispatch before disconnecting.</p>
       </div>
-      <div class="dialog-actions">
+      <div class="dialog-actions single-action">
         <button id="install-close" class="primary" type="button">Done</button>
       </div>
     </dialog>
-    <dialog id="save-dialog" aria-labelledby="save-title">
-      <form id="save-form">
-        <h3 id="save-title">Save dispatch</h3>
-        <p class="fine">
-          This saves the estimated route, stops and timetable in your current
-          browser, even after closing the page. Only save records on a device
-          you trust.
+    <dialog id="save-dialog" class="workspace-dialog" aria-labelledby="save-title" aria-describedby="save-description">
+      <form id="save-form" novalidate>
+        <header class="workspace-dialog-head">
+          <span class="action-confirm-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1Z"/>
+            </svg>
+          </span>
+          <h2 id="save-title">Save dispatch</h2>
+        </header>
+        <p id="save-description" class="action-confirm-message">
+          Save the estimated route, stops and timetable for review and export. Optimize again before starting a new dispatch. Only save records on a device you trust.
         </p>
-        <label for="save-name">Dispatch name</label
-        ><input
-          id="save-name"
-          type="text"
-          maxlength="80"
-          required
-          placeholder="Morning Cairo dispatch"
-        />
+        <div class="workspace-dialog-field">
+          <label for="save-name">Dispatch name</label>
+          <input id="save-name" type="text" maxlength="80" required dir="auto" aria-describedby="save-error" placeholder="Morning Cairo dispatch"/>
+          <p id="save-error" class="workspace-dialog-error" role="alert" hidden></p>
+        </div>
         <div class="dialog-actions">
-          <button id="save-cancel" class="secondary" type="button">
-            Cancel</button
-          ><button class="primary" type="submit">Save locally</button>
+          <button id="save-cancel" class="secondary" type="button">Cancel</button>
+          <button class="primary" type="submit">Save locally</button>
         </div>
       </form>
     </dialog>
     <script src="/static/v2/vendor/leaflet/leaflet.js" defer></script>
+    <script src="/static/v2/settings.js" defer></script>
     <script src="/static/v2/i18n.js" defer></script>
+    <script src="/static/v2/confirm-action.js" defer></script>
     <script src="/static/v2/offline.js" defer></script>
+    <script src="/static/v2/basemap-style.js" defer></script>
+    <script src="/static/v2/map-fullscreen.js" defer></script>
     <script src="/static/v2/map.js" defer></script>
     <script src="/static/v2/saved.js" defer></script>
     <script src="/static/v2/app.js" defer></script>
-    <script src="/static/v2/gps.js" defer></script>
+    <script src="/static/v2/fleet.js" defer></script>
     <script src="/static/v2/dynamic.js" defer></script>
   </body>
 </html>

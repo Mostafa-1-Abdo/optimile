@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#101010">
+  <title>OptiMile | Driver Mode</title>
+  <link rel="stylesheet" href="/static/v2/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/static/v2/product.css">
+  <link rel="stylesheet" href="/static/v2/rtl.css">
+  <link rel="stylesheet" href="/static/v2/fleet.css">
+  <link rel="stylesheet" href="/static/v2/driver-view.css">
+  <link rel="stylesheet" href="/static/v2/workspace-ui.css">
+</head>
+<body class="product driver-page">
+  <header class="topbar">
+    <div class="topbar-inner driver-header">
+      <div class="brand"><img id="driver-logo" class="brand-logo" src="/brand/logo-dark.png" alt="OptiMile" width="180" height="101"></div>
+      <div class="driver-nav-label">Driver Mode</div>
+      <button id="language" type="button" class="language-switch" aria-label="Switch language">العربية</button>
+      <button id="driver-theme" class="theme-switch" type="button" aria-pressed="true" title="Toggle appearance" aria-label="Toggle light and dark appearance">
+        <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <circle class="theme-sun" cx="12" cy="12" r="4"/>
+          <path class="theme-sun" d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42-1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+          <path class="theme-moon" d="M20.5 14.2A8.9 8.9 0 0 1 9.8 3.5 9 9 0 1 0 20.5 14.2Z" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+  </header>
+  <main class="product-main driver-board" data-access="waiting" aria-labelledby="driver-title">
+    <div class="planner-layout driver-layout">
+      <aside class="configuration driver-controls">
+        <section class="config-head driver-intro">
+          <span class="brand-accent" aria-hidden="true"></span>
+          <span class="driver-access-icon" aria-hidden="true"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></span>
+          <h1 id="driver-title" tabindex="-1">Your delivery route</h1>
+          <p id="driver-status" class="driver-status" role="status" aria-live="polite">Open a driver invitation from your dispatcher.</p>
+          <button id="driver-access-retry" class="primary" type="button" hidden>Retry connection</button>
+        </section>
+        <section id="driver-controls-content" hidden>
+          <section class="panel driver-next" aria-label="Next delivery">
+            <p class="driver-card-label">Next delivery</p>
+            <h2 id="driver-next-stop" tabindex="-1">—</h2>
+            <p id="driver-next-eta" class="fine">—</p>
+            <div class="driver-next-actions" id="driver-next-actions">
+              <button id="driver-complete" class="primary" type="button" aria-controls="driver-completion-confirmation" aria-expanded="false" disabled>Complete next delivery</button>
+              <button id="driver-refresh" class="secondary driver-refresh" type="button" title="Refresh status" aria-label="Refresh status"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6M20 4v7h-7"/></svg></button>
+            </div>
+            <section id="driver-completion-confirmation" class="driver-completion-confirmation" role="group" aria-labelledby="driver-completion-title" hidden>
+              <p id="driver-completion-title">Confirm delivery</p>
+              <p class="driver-completion-detail"><span>Delivery ID</span> <b id="driver-completion-id" dir="auto" data-no-translate></b></p>
+              <div class="driver-confirm-actions">
+                <button id="driver-completion-cancel" class="secondary" type="button">Cancel</button>
+                <button id="driver-completion-submit" class="primary" type="button">Confirm</button>
+              </div>
+            </section>
+            <p id="driver-completion-note" class="driver-completion-note" role="status" hidden></p>
+          <div class="driver-progress-rail" aria-hidden="true"><span id="driver-progress-complete"></span></div>
+          </section>
+          <details class="driver-help"><summary>Driver help</summary><p class="fine">Private vehicle link · reopen the invitation after a reload.</p><p class="fine">Follow the assigned delivery order. Confirm each stop after delivery. Position sharing is optional. Stop safely before interacting with the screen.</p></details>
+        </section>
+      </aside>
+      <section id="driver-content" class="workspace driver-workspace" hidden>
+        <section class="panel driver-map-card" id="driver-map-card">
+          <div class="map-card-heading"><h2 id="driver-map-title"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg> Route map</h2>
+                <div class="map-tools driver-map-actions">
+              <div class="map-layer-control" role="group" aria-label="Map style">
+                <button id="driver-street" type="button" aria-pressed="true">Online</button>
+                <button id="driver-offline" type="button" aria-pressed="false">Offline</button>
+              </div>
+              <button id="driver-fit" class="map-action" title="Fit route" aria-label="Fit route" type="button">Fit</button>
+              <button id="driver-expand" class="map-action icon-action" type="button" aria-label="Expand map" title="Expand map" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5m0 6v5h-5M4 15v5h5"/></svg><span id="driver-expand-label" class="sr-only">Expand map</span>
+              </button>
+            </div>
+              </div>
+              <div id="driver-map-wrap">
+            <button id="driver-skip-map" class="map-skip" type="button">Skip map markers</button>
+            <div id="driver-map" role="region" aria-label="Your assigned delivery route"></div>
+
+          </div>
+          <section class="gps-card driver-navigation" id="driver-map-after" tabindex="-1" aria-label="GPS navigation" data-state="idle">
+            <div class="gps-heading">
+              <div><strong>GPS navigation</strong><p id="driver-nav-state" role="status">GPS off</p></div>
+              <div class="gps-actions"><button id="driver-nav-toggle" class="secondary" type="button" aria-pressed="false">Start GPS</button><button id="driver-nav-follow" class="secondary" type="button" aria-pressed="true" hidden>Following position</button><button id="driver-nav-replan" class="secondary" type="button" hidden disabled>Replan from GPS</button></div>
+            </div>
+            <div class="gps-metrics" id="driver-nav-metrics" hidden>
+              <div><small>Next delivery</small><strong id="driver-nav-stop" data-no-translate dir="auto">—</strong></div>
+              <div><small>Distance to next</small><strong id="driver-nav-distance">—</strong></div>
+              <div><small>Drive to next</small><strong id="driver-nav-time">—</strong></div>
+              <div><small>Route remaining</small><strong id="driver-nav-remaining">—</strong></div>
+              <div><small>Remaining drive estimate</small><strong id="driver-nav-drive">—</strong></div>
+              <div><small>GPS accuracy</small><strong id="driver-nav-accuracy">—</strong></div>
+            </div>
+            <div id="driver-nav-auto-row" class="gps-auto-row" hidden><label><input id="driver-nav-auto" type="checkbox"><span>Automatic GPS replanning</span></label><small>Send a fresh position only when replanning; off by default.</small></div>
+            <details class="gps-hint"><summary>GPS &amp; privacy</summary><p>GPS navigation stays on this device. Public demos do not accept real GPS replanning or sharing. In a private or local dispatch, GPS replanning sends one fresh fix only when requested or explicitly enabled. Online map tiles reveal the viewport to OpenStreetMap; choose Offline to avoid tile requests. Stop safely before interacting.</p></details>
+          </section>
+          <div class="map-footer driver-map-footer">
+            <div class="legend"><span>V Vehicle checkpoint</span><span>● Delivery stop</span></div>
+            <span id="driver-map-status" role="status" hidden></span>
+          </div>
+        </section>
+        <section class="summary-dock driver-kpis" aria-label="Vehicle route summary">
+          <article><small>Remaining duration</small><strong id="driver-duration">—</strong></article>
+          <article><small>Remaining drive</small><strong id="driver-drive">—</strong></article>
+          <article><small>Remaining service</small><strong id="driver-service">—</strong></article>
+          <article><small>Expected finish</small><strong id="driver-finish">—</strong></article>
+          <article><small>Pending stops</small><strong id="driver-pending">—</strong></article>
+          <article><small>Completed</small><strong id="driver-completed">—</strong></article>
+        </section>
+        <section class="panel driver-privacy" aria-labelledby="sharing-title">
+          <div class="driver-sharing-heading"><h3 id="sharing-title">Location sharing</h3><span id="driver-shared" class="driver-share-status" role="status">Not sharing</span></div>
+          <div class="driver-actions">
+            <button id="driver-sim" class="secondary" type="button">Start demo tracking</button>
+            <button id="driver-gps" class="secondary" type="button" hidden>Share location</button>
+            <button id="driver-stop" class="secondary" type="button" disabled>Stop sharing</button>
+          </div>
+          <details class="driver-privacy-info"><summary>Location privacy</summary><p class="fine">Location sharing is optional. Your dispatcher sees only the latest shared position. No position history is stored. Public demos share fictional positions only.</p></details>
+        </section>
+      </section>
+    <section id="driver-deliveries" class="panel dispatch-panel driver-deliveries" hidden>
+      <div class="section-head"><h3 id="driver-sequence-title">Upcoming stops</h3><span id="driver-sequence-count" class="driver-sequence-count" data-no-translate></span></div>
+      <ol id="driver-sequence" class="driver-sequence" aria-labelledby="driver-sequence-title"></ol>
+    </section>
+    </div>
+
+  </main>
+  <script src="/static/v2/vendor/leaflet/leaflet.js" defer></script>
+  <script src="/static/v2/settings.js" defer></script>
+    <script src="/static/v2/i18n.js" defer></script>
+    <script src="/static/v2/confirm-action.js" defer></script>
+  <script src="/static/v2/navigation-geometry.js" defer></script>
+  <script src="/static/v2/driver-navigation.js" defer></script>
+  <script src="/static/v2/basemap-style.js" defer></script>
+    <script src="/static/v2/map-fullscreen.js" defer></script>
+    <script src="/static/v2/driver.js" defer></script>
+</body>
+</html>
