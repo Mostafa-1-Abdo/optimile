@@ -25,7 +25,9 @@
   const header=make("header","settings-heading"), titles=make("div");
   const title=make("h2",null,"Settings");title.id="settings-title";
   titles.append(title,make("p",null,"Your workspace, your preferences."));
-  const close=button("settings-close","Close","settings-close");
+  const close=button("settings-close",null,"settings-close");
+  close.setAttribute("aria-label","Close");
+  close.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>';
   header.append(titles,close);dialog.append(header);
   let opener=null;
   const section=(heading,description,control)=>{

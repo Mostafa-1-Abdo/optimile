@@ -1080,7 +1080,10 @@ body.product:has(#kpis[hidden]) { --workspace-map-height: clamp(390px, calc(100s
 .product .settings-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 20px 15px;border-bottom:1px solid var(--line);}
 .product .settings-heading h2 {margin:0;font-size:23px;letter-spacing:-.5px;line-height:1.25;}
 .product .settings-heading p,.product .settings-row p,.product .settings-layout p {margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5;}
-.product .settings-close {min-height:36px;margin:0;padding:6px 11px;border:1px solid var(--field-border);background:var(--surface);color:var(--text);border-radius:8px;font-weight:650;}
+.product .settings-close {display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;margin:-6px -8px 0 0;padding:0;border:0;background:transparent;color:var(--text);border-radius:50%;}
+.product .settings-close:hover {background:var(--raised);}
+.product .settings-close:focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
+:root[dir="rtl"] .product .settings-close{margin:-6px 0 0 -8px;}
 .product .settings-row {display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 20px;border-bottom:1px solid var(--line);}
 .product .settings-row:last-child {border-bottom:0;}
 .product .settings-row h3,.product .settings-layout h3 {margin:0;font-size:14px;font-weight:700;line-height:1.4;}

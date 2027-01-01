@@ -104,7 +104,8 @@ def check(basemap_file=None, screenshots=None):
             settings_toggle(page,"#theme")
             page.locator("#settings-open").click()
             assert page.locator("#settings-title").inner_text()=="الإعدادات"
-            assert page.locator("#settings-close").inner_text()=="إغلاق"
+            assert page.locator("#settings-close").get_attribute("aria-label")=="إغلاق"
+            assert page.locator("#settings-close svg").is_visible()
             assert page.locator("#settings-controls-first").get_attribute("aria-pressed")=="true"
             assert page.locator(".settings-current").last.inner_text()=="فاتح"
             shot(page,"04-settings-light-arabic.png")

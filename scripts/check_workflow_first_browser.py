@@ -29,6 +29,7 @@ def check():
             dispatcher.goto(address)
             dispatcher.locator("#quiet-overview").wait_for(state="visible")
             assert dispatcher.locator("#planner").is_hidden()
+            assert dispatcher.locator(".topbar #language, #quiet-language").count() == 0
             dispatcher.locator("#quiet-new").click()
             dispatcher.wait_for_function("document.querySelector('#map-wrap').dataset.routeState==='preview'")
             dispatcher.locator("#quiet-next").click()
@@ -39,11 +40,11 @@ def check():
             dispatcher.wait_for_function("!!OfflineDispatch.get()?.active && document.querySelector('#planner').dataset.quietStage==='dispatch'")
             assert dispatcher.locator("#metric-stops").inner_text() == "2"
             dispatcher.set_viewport_size({"width": 390, "height": 844})
-            dispatcher.locator("#quiet-language").click()
+            settings_toggle(dispatcher, "#language")
             assert dispatcher.locator("html").get_attribute("dir") == "rtl"
             settings_toggle(dispatcher, "#theme")
             assert dispatcher.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
-            dispatcher.locator("#quiet-language").click()
+            settings_toggle(dispatcher, "#language")
             dispatcher.locator("#quiet-tab-links").click()
             row = dispatcher.locator('.fleet-link-row[data-vehicle="Vehicle 1"]')
             row.get_by_text("Create driver link", exact=True).click()

@@ -27,12 +27,8 @@
   const nav=document.querySelector(".top-nav"), plannerNav=nav.querySelector('[data-page="planner"]');
   const homeNav=button("quiet-home-nav","Overview"), dispatchNav=button("quiet-dispatch-nav","Dispatch");
   nav.prepend(homeNav);plannerNav.after(dispatchNav);
-  const settings=q("settings-open"), help=q("help-link"), quickLang=button("quiet-language","العربية","quiet-language");
-  quickLang.setAttribute("aria-label","Switch language");
-  const headerActions=make("div","quiet-header-actions");settings.before(headerActions);headerActions.append(quickLang,help,settings);
-  quickLang.onclick=()=>q("language").click();
-  const languageUpdated=()=>{quickLang.textContent=root.lang==="ar"?"English":"العربية";quickLang.dataset.noTranslate="";quickLang.lang=root.lang==="ar"?"en":"ar";quickLang.setAttribute("aria-label",root.lang==="ar"?"التبديل إلى الإنجليزية":"Switch to Arabic")};
-  window.addEventListener("optimile-language-change",languageUpdated);languageUpdated();
+  const settings=q("settings-open"), help=q("help-link");
+  const headerActions=make("div","quiet-header-actions");settings.before(headerActions);headerActions.append(help,settings);
   const overview=make("section","quiet-overview");overview.id="quiet-overview";overview.hidden=true;
   overview.innerHTML='<header class="quiet-overview-head"><div><h1>Delivery operations</h1><p>Plan new routes or manage your current deliveries.</p></div><button id="quiet-new" class="primary" type="button">New route plan <span aria-hidden="true">＋</span></button></header><div class="quiet-active"><div class="quiet-active-copy"><p class="quiet-active-label" id="quiet-active-label">No active dispatch</p><h2 id="quiet-active-title">Prepare a route to begin dispatch.</h2><p id="quiet-active-meta"></p><button id="quiet-active-action" class="primary" type="button">Open planner <span aria-hidden="true">→</span></button></div><div id="quiet-active-count-wrap" class="quiet-active-count" hidden><strong id="quiet-active-count">—</strong><span>Deliveries remaining</span></div></div><section class="quiet-saved"><h2>Saved routes</h2><div class="quiet-saved-row"><div><strong id="quiet-saved-label">No saved routes yet.</strong></div><button id="quiet-saved-open" type="button">View saved routes <span aria-hidden="true">→</span></button></div></section>';
   q("planner").before(overview);

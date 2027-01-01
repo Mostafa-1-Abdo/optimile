@@ -4,7 +4,7 @@
 :root[data-quiet-workspace] .product .top-nav{margin-inline-end:auto;gap:18px}
 :root[data-quiet-workspace] .product .topbar button{color:#bdbdbd}
 :root[data-quiet-workspace] .product .topbar button.active{color:#fff;border-block-end-color:#fff}
-:root[data-quiet-workspace] .product .topbar #help-link,:root[data-quiet-workspace] .product .topbar #quiet-language{background:transparent;border:0;color:#fff;font-weight:650;padding:10px}
+:root[data-quiet-workspace] .product .topbar #help-link{background:transparent;border:0;color:#fff;font-weight:650;padding:10px}
 :root[data-quiet-workspace] .product .topbar #settings-open{background:transparent;color:#fff;padding:10px}
 :root[data-quiet-workspace] .product .topbar .brand-logo{content:url('/brand/logo-dark.png')}
 :root[data-quiet-workspace] .quiet-overview{max-width:1110px;margin:0 auto;padding:60px 35px}
@@ -116,7 +116,7 @@
  :root[data-quiet-workspace] .product .topbar-inner>.top-nav button{padding-inline:6px;min-height:40px}
  :root[data-quiet-workspace] .product .topbar #settings-open{padding:8px}
  :root[data-quiet-workspace] .product .topbar #settings-open span{display:none}
- :root[data-quiet-workspace] .product .topbar #quiet-language,:root[data-quiet-workspace] .product .topbar #help-link{padding:8px}
+ :root[data-quiet-workspace] .product .topbar #help-link{padding:8px}
  :root[data-quiet-workspace] .quiet-view-map{display:block;width:100%;margin:8px 0;min-height:40px}
  :root[data-quiet-workspace] #planner[data-quiet-stage="dispatch"] #fleet-overview-panel .vehicle-cards{max-height:240px;overflow:auto}
 }
