@@ -97,6 +97,12 @@ def check():
                     assert "#token=" not in page.url
                     assert page.locator("#driver-gps").is_hidden()
                     assert page.locator("#driver-map").evaluate("el=>el.clientHeight>=250")
+                    assert page.evaluate("""() => {
+                      const map=document.querySelector('#driver-map-card'), metrics=document.querySelector('.driver-kpis');
+                      return map.parentElement===metrics.parentElement &&
+                             metrics.getBoundingClientRect().top>=map.getBoundingClientRect().bottom-1;
+                    }""")
+
                 a,b=pages
                 retry_ctx=browser.new_context(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 retry=retry_ctx.new_page()

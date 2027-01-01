@@ -1412,3 +1412,18 @@ body.product {font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;fo
 .product #notice.error {border-left:0;border-inline-start:3px solid var(--danger);padding:12px;border-radius:5px;line-height:1.55;}
 .product #notice:focus {outline:2px solid var(--focus-ring);outline-offset:2px;}
 @media(max-width:580px) {.product #notice {scroll-margin-block-start:125px;}}
+
+/* Driver and dispatcher both keep vehicle/fleet metrics immediately below
+   the route map. Match the same quiet summary strip and read order. */
+.product.driver-page .workspace > .driver-kpis{order:0;margin:12px 0 8px;padding:11px 0;gap:0;border-block:1px solid var(--line);grid-template-columns:repeat(6,minmax(0,1fr))}
+.product.driver-page .workspace > .driver-kpis article,
+:root[dir="rtl"] .product.driver-page .workspace > .driver-kpis article{min-height:48px;padding:0 10px;border:0;border-inline-end:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}
+.product.driver-page .workspace > .driver-kpis article:first-child,
+:root[dir="rtl"] .product.driver-page .workspace > .driver-kpis article:first-child{padding-inline-start:0;border-block-end:0}
+.product.driver-page .workspace > .driver-kpis article:last-child,
+:root[dir="rtl"] .product.driver-page .workspace > .driver-kpis article:last-child{border:0}
+.product.driver-page .workspace > .driver-kpis strong{font-size:clamp(20px,2vw,27px);white-space:nowrap}
+.product.driver-page .workspace > .driver-kpis small{font-size:12px}
+@media(min-width:761px){body.product.driver-page{--workspace-map-height:clamp(300px,calc(100svh - 440px),740px)}}
+@media(max-width:1000px){.product.driver-page .workspace > .driver-kpis{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}}
+@media(max-width:460px){.product.driver-page .workspace > .driver-kpis{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}}
